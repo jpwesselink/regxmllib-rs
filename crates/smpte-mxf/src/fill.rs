@@ -10,12 +10,12 @@ const FILL_KEY: [u8; 16] = [
 
 /// Returns `true` if `triplet` is a KLV fill item.
 pub fn is_fill_item(triplet: &MemoryTriplet) -> bool {
-    if let Some(ul) = triplet.key.as_ul() {
-        let fill = Ul::from_bytes(FILL_KEY);
-        ul.equals_ignore_version(&fill)
-    } else {
-        false
-    }
+    triplet.key.as_ul().is_some_and(is_fill_key)
+}
+
+/// Returns `true` if `ul` is the KLV fill item key, in either version.
+pub fn is_fill_key(ul: &Ul) -> bool {
+    ul.equals_ignore_version(&Ul::from_bytes(FILL_KEY))
 }
 
 #[cfg(test)]
