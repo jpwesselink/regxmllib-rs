@@ -410,12 +410,12 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                 hex_bytes(data)
             };
             writer
-                .write_event(Event::Text(BytesText::new(&text)))
+                .write_event(Event::Text(text_event(&text)))
                 .map_err(|e| FragmentError::Xml(e.to_string()))?;
         } else if ul_zero_version(pd.identification) == bo_norm {
             let text = decode_byte_order(data).unwrap_or_else(|| hex_bytes(data));
             writer
-                .write_event(Event::Text(BytesText::new(&text)))
+                .write_event(Event::Text(text_event(&text)))
                 .map_err(|e| FragmentError::Xml(e.to_string()))?;
         } else {
             self.apply_rule5(&type_def, data, writer, visited)?;
@@ -483,7 +483,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             TypeDefinition::Rename(_) => {
                 // Should not happen after find_base_definition, but handle gracefully.
                 writer
-                    .write_event(Event::Text(BytesText::new(&hex_bytes(data))))
+                    .write_event(Event::Text(text_event(&hex_bytes(data))))
                     .map_err(|e| FragmentError::Xml(e.to_string()))
             }
         }
@@ -516,7 +516,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             }
         };
         writer
-            .write_event(Event::Text(BytesText::new(&text)))
+            .write_event(Event::Text(text_event(&text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))
     }
 
@@ -537,7 +537,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             read_characters_utf8(data, false)
         };
         writer
-            .write_event(Event::Text(BytesText::new(&text)))
+            .write_event(Event::Text(text_event(&text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))
     }
 
@@ -558,7 +558,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             _ => read_characters_utf16be(data, true),
         };
         writer
-            .write_event(Event::Text(BytesText::new(&text)))
+            .write_event(Event::Text(text_event(&text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))
     }
 
@@ -1214,7 +1214,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             .write_event(Event::Start(BytesStart::new(tag)))
             .map_err(|e| FragmentError::Xml(e.to_string()))?;
         writer
-            .write_event(Event::Text(BytesText::new(text)))
+            .write_event(Event::Text(text_event(text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))?;
         writer
             .write_event(Event::End(BytesEnd::new(tag)))
@@ -1475,9 +1475,55 @@ fn read_characters_utf8(data: &[u8], strip_nul: bool) -> String {
     st2001_escape(s)
 }
 
+/// A text event for `text`, with `<`, `>`, `&`, `'` and `"` escaped.
+///
+/// quick-xml's `BytesText::new` also escapes a carriage return as `&#13;`
+/// since 0.38; this keeps the output byte for byte as before, with a
+/// carriage return written as itself.
+fn text_event(text: &str) -> BytesText<'static> {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            '\'' => out.push_str("&apos;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    BytesText::from_escaped(out)
+}
+
 /// Write a text node to the writer.
 fn write_text(writer: &mut Writer<impl Write>, text: &str) -> Result<(), FragmentError> {
     writer
-        .write_event(Event::Text(BytesText::new(text)))
+        .write_event(Event::Text(text_event(text)))
         .map_err(|e| FragmentError::Xml(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written(text: &str) -> String {
+        let mut w = Writer::new(Vec::new());
+        write_text(&mut w, text).unwrap();
+        String::from_utf8(w.into_inner()).unwrap()
+    }
+
+    #[test]
+    fn text_escapes_markup_characters() {
+        assert_eq!(written(r#"a<b>c&d'e"f"#), "a&lt;b&gt;c&amp;d&apos;e&quot;f");
+    }
+
+    #[test]
+    fn text_keeps_whitespace_and_carriage_return() {
+        assert_eq!(written("a\tb\nc\rd"), "a\tb\nc\rd");
+    }
+
+    #[test]
+    fn text_keeps_st2001_escapes_and_non_ascii() {
+        assert_eq!(written("$#x1; caf\u{e9}"), "$#x1; caf\u{e9}");
+    }
 }
