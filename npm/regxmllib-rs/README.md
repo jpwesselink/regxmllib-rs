@@ -4,6 +4,8 @@ Node launcher package for prebuilt `regxmllib` Rust binaries.
 
 Installs the correct native binary for your platform automatically.
 
+The SMPTE registers are built into the binary, so `-d` is optional.
+
 ## Usage
 
 ```bash
@@ -33,3 +35,7 @@ npx regxmllib-rs dump --help
 | Windows arm64 | `regxmllib-rs-win32-arm64` |
 
 Platform packages are installed automatically as optional dependencies.
+
+## Licence
+
+MIT, see `LICENSE`. regxmllib-rs is a Rust port of [sandflow/regxmllib](https://github.com/sandflow/regxmllib) (BSD-2-Clause) and embeds the SMPTE Metadata Registers; see `THIRD-PARTY-NOTICES`.

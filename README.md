@@ -1,12 +1,12 @@
 # regxmllib-rs
 
-A native Rust port of [sandflow/regxmllib](https://github.com/sandflow/regxmllib) — the reference implementation of SMPTE ST 2001-1 RegXML.
+A Rust port of [sandflow/regxmllib](https://github.com/sandflow/regxmllib) by Pierre-Anthony Lemieux, the Java reference implementation of SMPTE ST 2001-1 RegXML. regxmllib is licensed under BSD-2-Clause; see [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for its licence and for the files in this repository that come from it.
 
-Converts MXF (Material Exchange Format) header metadata into RegXML, an XML representation defined by SMPTE ST 2001-1. Output is semantically identical to the Java reference across all tested MXF files.
+Converts MXF (Material Exchange Format) header metadata into RegXML, an XML representation defined by SMPTE ST 2001-1. The test suite compares the output with the Java tool's output for the test files in `resources/`.
 
 ## Why
 
-- **No JVM required.** Runs anywhere Rust runs — statically linked, no runtime dependencies.
+- **No JVM required.** A single native binary. The SMPTE registers are built in, so it runs without any other files. The Linux binaries link dynamically against glibc.
 - **Embeddable.** Each layer is a standalone library crate usable independently.
 - **npm-packageable.** Prebuilt binaries can be distributed via npm for use in JS/TS toolchains (`npx regxmllib-rs dump ...`).
 
@@ -54,6 +54,7 @@ npx regxmllib-rs RegXMLDump -all -header -d dicts/ -i file.mxf
 
 Notable differences:
 
+- **Registers built in.** The SMPTE Elements, Groups, Types and Labels registers are compiled into the binary, so `-d` and `-l` are optional. Pass them to use other registers.
 - **No pre-compilation step.** `RegXMLDump` reads raw SMPTE register XMLs directly. The Java tool requires pre-compiled metadictionary files from `XMLRegistersToDict` first.
 - **Single output file.** `XMLRegistersToDict` writes one combined `metadict.xml` instead of one file per namespace. `GenerateDictionaryXMLSchema` writes one `schema.xsd`.
 - **`-d` accepts directories.** Pass a directory and all `*.xml` files inside are used automatically.
@@ -65,6 +66,9 @@ All commands are subcommands of the single `regxmllib-rs` binary.
 ### RegXMLDump — Export MXF header metadata as RegXML
 
 ```bash
+regxmllib-rs RegXMLDump -all -header -i video.mxf
+
+# with registers from disk instead of the built-in ones
 regxmllib-rs RegXMLDump \
   -all -header \
   -d resources/registers/ \
@@ -72,8 +76,8 @@ regxmllib-rs RegXMLDump \
 ```
 
 Options:
-- `-d` — register XML directory or individual files (Elements.xml, Groups.xml, Types.xml)
-- `-l` — SMPTE Labels register XML for ExtendibleEnumeration symbol resolution
+- `-d` — register XML directory or individual files (Elements.xml, Groups.xml, Types.xml); optional, defaults to the built-in registers
+- `-l` — SMPTE Labels register XML for ExtendibleEnumeration symbol resolution; optional, defaults to the built-in Labels register
 - `-i` — input MXF file
 - `-o` — output file (default: stdout)
 - `-header` / `-footer` / `-auto` — partition selection (required)
@@ -119,18 +123,6 @@ The integration test suite (`crates/regxmllib-cli/tests/mxf_to_regxml.rs`) conve
 cargo test -p regxmllib-cli --test mxf_to_regxml
 ```
 
-## Verification against Java reference
-
-The Rust output has been verified against the original Java `RegXMLDump` tool on **75 real-world MXF files** from IMF packages including:
-
-- DCI/IMF video (JPEG 2000, PHDR)
-- Multi-channel audio (PCM, Dolby Atmos, IAB)
-- Timed text (IMSC, ISXD)
-- SADM / ST 2067-203 audio
-- Netflix Photon and AMWA plugfest test content
-
-All files produced semantically identical output.
-
 ## Resources
 
 ```
@@ -140,6 +132,8 @@ resources/
   test-mxf/         9 MXF files used by the test suite
   test-regxml/      Java reference RegXML golden files (8 files)
 ```
+
+The metadictionaries, test MXF files and golden files come from sandflow/regxmllib. The registers are the SMPTE Metadata Registers (https://registry.smpte-ra.org). See [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
 
 ## Releasing to npm
 
@@ -180,6 +174,10 @@ This builds the Rust binary for the host platform, stages it into the correct pa
 
 ## Related
 
-- [sandflow/regxmllib](https://github.com/sandflow/regxmllib) — original Java reference implementation
+- [sandflow/regxmllib](https://github.com/sandflow/regxmllib) — the Java reference implementation this project ports
 - [SMPTE ST 2001-1](https://www.smpte.org/) — RegXML specification
 - [SMPTE ST 377-1](https://www.smpte.org/) — MXF specification
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Third-party material and its licences are listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
