@@ -7,9 +7,17 @@ use crate::KlvError;
 /// Short form: 1 byte, value 0x00–0x7F.
 /// Long form:  first byte = 0x80 | N, followed by N big-endian length bytes (N ≤ 8).
 pub fn read_ber_length(r: &mut impl Read) -> Result<u64, KlvError> {
+    read_ber_length_with_size(r).map(|(length, _)| length)
+}
+
+/// [`read_ber_length`], also returning the number of bytes the encoding
+/// took in the stream: MXF writers often use a longer long form than the
+/// length needs (`83h 00 00 10` for 16), so this is not
+/// [`ber_encoded_len`] of the length.
+pub fn read_ber_length_with_size(r: &mut impl Read) -> Result<(u64, u64), KlvError> {
     let first = read_u8(r)?;
     if first & 0x80 == 0 {
-        return Ok(first as u64);
+        return Ok((first as u64, 1));
     }
     let count = (first & 0x7F) as usize;
     if count == 0 || count > 8 {
@@ -19,7 +27,7 @@ pub fn read_ber_length(r: &mut impl Read) -> Result<u64, KlvError> {
     for _ in 0..count {
         val = (val << 8) | (read_u8(r)? as u64);
     }
-    Ok(val)
+    Ok((val, 1 + count as u64))
 }
 
 /// Number of bytes a BER encoding of `length` will occupy.
