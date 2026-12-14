@@ -6,7 +6,7 @@ use smpte_klv::{
 };
 use smpte_types::Ul;
 
-use crate::MxfError;
+use crate::{batch::batch_count, MxfError};
 
 /// Partition Pack key template (SMPTE ST 377-1:2011 §7.1, Table 4).
 /// Byte[12] = 0x01 (Partition Pack sub-type, always constant).
@@ -117,10 +117,12 @@ impl PartitionPack {
         std::io::Read::read_exact(&mut c, &mut op_bytes)?;
         let operational_pattern = Ul::from_bytes(op_bytes);
 
-        // Essence containers — MXF batch: u32 count + u32 item_size + N×16 bytes
+        // EssenceContainers: Batch of UL (ST 377-1:2011 §4.3, Table 5).
         let ec_count = read_u32_be(&mut c)?;
-        let _ec_item_len = read_u32_be(&mut c)?; // should be 16
-        let mut essence_containers = Vec::with_capacity(ec_count as usize);
+        let ec_item_len = read_u32_be(&mut c)?;
+        let remaining = triplet.value.len() as u64 - c.position();
+        let ec_count = batch_count(ec_count, ec_item_len, 16, remaining, "EssenceContainers")?;
+        let mut essence_containers = Vec::with_capacity(ec_count);
         for _ in 0..ec_count {
             let mut ul_bytes = [0u8; 16];
             std::io::Read::read_exact(&mut c, &mut ul_bytes)?;
@@ -150,4 +152,68 @@ impl PartitionPack {
 /// Returns `true` if `ul` looks like any partition pack key (broad scan).
 pub fn is_partition_pack_key(ul: &Ul) -> bool {
     ul.equals_with_mask(&Ul::from_bytes(KEY), SCAN_MASK)
+}
+
+#[cfg(test)]
+mod tests {
+    use smpte_types::Auid;
+
+    use super::*;
+
+    /// Header partition pack, closed complete, with the given
+    /// EssenceContainers batch header and `items` 16-byte ULs behind it.
+    fn pack(count: u32, item_len: u32, items: usize) -> MemoryTriplet {
+        let mut key = KEY;
+        key[13] = 0x02;
+        key[14] = 0x04;
+        let mut v = vec![0u8; 80]; // fixed fields up to OperationalPattern
+        v.extend(count.to_be_bytes());
+        v.extend(item_len.to_be_bytes());
+        for i in 0..items {
+            v.extend([i as u8; 16]);
+        }
+        MemoryTriplet::new(Auid::from_bytes(key), v)
+    }
+
+    #[test]
+    fn parses_essence_containers() {
+        let pp = PartitionPack::from_triplet(&pack(2, 16, 2))
+            .unwrap()
+            .unwrap();
+        assert_eq!(pp.kind, PartitionKind::Header);
+        assert_eq!(pp.essence_containers.len(), 2);
+        assert_eq!(pp.essence_containers[1], Ul::from_bytes([1; 16]));
+    }
+
+    #[test]
+    fn an_empty_batch_is_fine() {
+        let pp = PartitionPack::from_triplet(&pack(0, 0, 0))
+            .unwrap()
+            .unwrap();
+        assert!(pp.essence_containers.is_empty());
+    }
+
+    #[test]
+    fn a_huge_count_is_an_error() {
+        assert!(matches!(
+            PartitionPack::from_triplet(&pack(u32::MAX, 16, 1)),
+            Err(MxfError::Truncated(_))
+        ));
+    }
+
+    #[test]
+    fn one_item_more_than_the_value_holds_is_an_error() {
+        assert!(matches!(
+            PartitionPack::from_triplet(&pack(3, 16, 2)),
+            Err(MxfError::Truncated(_))
+        ));
+    }
+
+    #[test]
+    fn a_wrong_item_length_is_an_error() {
+        assert!(matches!(
+            PartitionPack::from_triplet(&pack(1, 32, 2)),
+            Err(MxfError::Io(_))
+        ));
+    }
 }
