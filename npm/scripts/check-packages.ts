@@ -31,6 +31,12 @@ for (const pkg of packages) {
     console.error(`[check-packages] Invalid manifest: ${manifestPath}`);
     failed = true;
   }
+  for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES']) {
+    if (!fs.existsSync(path.join(root, pkg, file))) {
+      console.error(`[check-packages] Missing ${file} in ${pkg} (copy it from the repository root)`);
+      failed = true;
+    }
+  }
 }
 
 if (failed) process.exit(1);

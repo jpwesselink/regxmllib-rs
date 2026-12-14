@@ -10,6 +10,7 @@ authors.workspace      = true
 description  = "SMPTE ST 2001-1 RegXML fragment builder and XSD schema generator for MXF metadata"
 keywords     = ["smpte", "regxml", "mxf", "st2001", "xml"]
 categories   = ["encoding", "multimedia"]
+exclude      = ["tests/"]
 
 [dependencies]
 smpte-types = { path = "../smpte-types", version = "0.1.1" }

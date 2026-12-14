@@ -140,6 +140,12 @@ jobs:
           node ./scripts/stage-binary.ts --target=win32-arm64 --source=/tmp/regxmllib-artifacts/win32-arm64/regxmllib-rs.exe
           node ./scripts/stage-binary.ts --target=win32-x64 --source=/tmp/regxmllib-artifacts/win32-x64/regxmllib-rs.exe
 
+      - name: Copy LICENSE and THIRD-PARTY-NOTICES
+        run: |
+          for dir in npm/regxmllib-rs*/; do
+            cp LICENSE THIRD-PARTY-NOTICES "$dir"
+          done
+
       - name: Validate package manifests
         run: |
           cd npm

@@ -7,7 +7,9 @@
     "regxmllib-rs": "bin/regxmllib.js"
   },
   "files": [
-    "bin"
+    "bin",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
   ],
   "engines": {
     "node": ">=18"

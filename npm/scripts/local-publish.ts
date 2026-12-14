@@ -49,6 +49,14 @@ fs.copyFileSync(binaryPath, destPath);
 if (!binName.endsWith('.exe')) fs.chmodSync(destPath, 0o755);
 console.log(`[local-publish] Staged → ${destPath}`);
 
+// Every package ships the licence and the third-party notices.
+for (const dir of fs.readdirSync(root)) {
+  if (!dir.startsWith('regxmllib-rs')) continue;
+  for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES']) {
+    fs.copyFileSync(path.join(repoRoot, file), path.join(root, dir, file));
+  }
+}
+
 // 3. Validate
 const check = spawnSync('node', ['./scripts/check-packages.ts'], { cwd: root, stdio: 'inherit' });
 if (check.status !== 0) process.exit(check.status ?? 1);
