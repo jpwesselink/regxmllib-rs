@@ -27,12 +27,12 @@ npx regxmllib-rs dump --help
 
 | Platform | Package |
 |---|---|
-| macOS x64 | `regxmllib-rs-darwin-x64` |
-| macOS arm64 | `regxmllib-rs-darwin-arm64` |
-| Linux x64 | `regxmllib-rs-linux-x64` |
-| Linux arm64 | `regxmllib-rs-linux-arm64` |
-| Windows x64 | `regxmllib-rs-win32-x64` |
-| Windows arm64 | `regxmllib-rs-win32-arm64` |
+| macOS x64 | `@regxmllib-rs/darwin-x64` |
+| macOS arm64 | `@regxmllib-rs/darwin-arm64` |
+| Linux x64 | `@regxmllib-rs/linux-x64` |
+| Linux arm64 | `@regxmllib-rs/linux-arm64` |
+| Windows x64 | `@regxmllib-rs/win32-x64` |
+| Windows arm64 | `@regxmllib-rs/win32-arm64` |
 
 Platform packages are installed automatically as optional dependencies.
 
