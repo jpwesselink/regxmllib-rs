@@ -13,6 +13,6 @@ categories   = ["encoding", "multimedia", "parser-implementations"]
 exclude      = ["tests/"]
 
 [dependencies]
-smpte-types = { path = "../smpte-types", version = "0.2.0" }
-smpte-klv   = { path = "../smpte-klv", version = "0.2.0" }
+smpte-types = { path = "../smpte-types", version = "0.2.1" }
+smpte-klv   = { path = "../smpte-klv", version = "0.2.1" }
 thiserror   = { workspace = true }
