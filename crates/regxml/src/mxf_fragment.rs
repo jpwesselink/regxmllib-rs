@@ -5,8 +5,8 @@ use quick_xml::{
     Writer,
 };
 use regxml_dict::DefinitionResolver;
-use smpte_klv::{KlvStream, LocalSet};
-use smpte_mxf::{is_fill_item, PartitionPack, PrimerPack};
+use smpte_klv::{KlvHeader, KlvStream, LocalSet};
+use smpte_mxf::{is_fill_key, PartitionPack, PrimerPack};
 use smpte_types::{Auid, Ul};
 
 use crate::{
@@ -22,13 +22,33 @@ const PREFACE_KEY_BYTES: [u8; 16] = [
     0x06, 0x0E, 0x2B, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0D, 0x01, 0x01, 0x01, 0x01, 0x01, 0x2F, 0x00,
 ];
 
-// Version byte mask for UL comparison.
-const PREFACE_KEY_MASK: u16 = 0xFF7F;
+// Preface key mask: ignore byte 8 (1-based; registry version, "vvh" in
+// ST 377-1:2011 Table 16). Byte 6 is fixed at 53h for the Preface (Table 17,
+// "53h only"). MSB-first: 0x8000 selects byte 1.
+const PREFACE_KEY_MASK: u16 = 0xFEFF;
 
-// Index Table Segment key: 060e2b34.02530101.0d010201.01100100
+// Index Table Segment key (ST 377-1:2011 §11.2.2, Table 25):
+// 060e2b34.02xx0101.0d010201.01100100
 const INDEX_TABLE_KEY_BYTES: [u8; 16] = [
     0x06, 0x0E, 0x2B, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0D, 0x01, 0x02, 0x01, 0x01, 0x10, 0x01, 0x00,
 ];
+
+// Index Table Segment key mask: ignore byte 6 (1-based; xxh = 13h BER or
+// 53h 2-byte local lengths, Table 25) and byte 8 (registry version).
+const INDEX_TABLE_KEY_MASK: u16 = 0xFAFF;
+
+// MXF Generic Container keys (ST 379-1:2009 §7.1, Table 2): bytes 9-12
+// (1-based) are 0Dh 01h 03h 01h for every essence element, and for the
+// system items and encrypted triplets (ST 429-6) of a content package.
+// None of them is header metadata.
+const GC_KEY_BYTES: [u8; 16] = [
+    0x06, 0x0E, 0x2B, 0x34, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x01, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00,
+];
+
+// Generic Container key mask: bytes 1-4 and 9-12 (1-based). Bytes 5-8 vary
+// (01h 02h 01h for essence elements, 02h 04h 01h for an encrypted triplet,
+// 02h 05h 01h for a system item; byte 8 is the registry version).
+const GC_KEY_MASK: u16 = 0xF0F0;
 
 // InstanceID property: 060e2b34.01010101.01011502.00000000
 const INSTANCE_UID_UL: [u8; 16] = [
@@ -167,6 +187,13 @@ fn footer_has_metadata<R: Read + Seek>(reader: &mut R) -> bool {
 
 /// Read the partition pack, primer pack, and all local sets starting at the
 /// current reader position (must be seeked to a partition already).
+///
+/// Only the header metadata is read: the sets end after HeaderByteCount
+/// bytes from the start of the Primer Pack key (ST 377-1:2011 §7.1), or at
+/// the first index table segment, Generic Container KLV or partition pack.
+/// Values the conversion does not use (fill, essence, other non-group KLVs)
+/// are skipped without being read, so a large essence element does not
+/// hit the KLV value size limit.
 fn extract_partition_metadata<R: Read + Seek>(
     reader: &mut R,
 ) -> Result<(PrimerPack, Vec<LocalSet>), MxfFragmentError> {
@@ -180,13 +207,14 @@ fn extract_partition_metadata<R: Read + Seek>(
     let pp: PartitionPack =
         PartitionPack::from_triplet(&pp_triplet)?.ok_or(MxfFragmentError::MissingPartitionPack)?;
 
-    let header_byte_count = pp.header_byte_count;
-
     // Find the PrimerPack.
-    let primer = find_primer_pack(&mut klv)?;
+    let (primer, primer_start) = find_primer_pack(&mut klv)?;
+
+    // HeaderByteCount starts at the first byte of the Primer Pack key.
+    let end = (pp.header_byte_count > 0).then(|| primer_start + pp.header_byte_count);
 
     // Collect all local sets.
-    let all_sets = collect_local_sets(&mut klv, &primer, header_byte_count)?;
+    let all_sets = collect_local_sets(&mut klv, &primer, end)?;
 
     Ok((primer, all_sets))
 }
@@ -220,18 +248,10 @@ where
 
     // Find the root set based on RootMode.
     let root = match options.root_mode {
-        RootMode::Preface => {
-            let preface_key = Ul::from_bytes(PREFACE_KEY_BYTES);
-            all_sets
-                .iter()
-                .find(|s| {
-                    s.key
-                        .as_ul()
-                        .map(|ul| ul.equals_with_mask(&preface_key, PREFACE_KEY_MASK))
-                        .unwrap_or(false)
-                })
-                .ok_or(MxfFragmentError::MissingRootObject)?
-        }
+        RootMode::Preface => all_sets
+            .iter()
+            .find(|s| s.key.as_ul().map(is_preface_key).unwrap_or(false))
+            .ok_or(MxfFragmentError::MissingRootObject)?,
         RootMode::EssenceDescriptor => find_essence_descriptor(&all_sets, dictionaries)?,
     };
 
@@ -349,69 +369,84 @@ fn find_essence_descriptor<'a, D: DefinitionResolver>(
     Err(MxfFragmentError::MissingRootObject)
 }
 
+fn is_preface_key(ul: &Ul) -> bool {
+    ul.equals_with_mask(&Ul::from_bytes(PREFACE_KEY_BYTES), PREFACE_KEY_MASK)
+}
+
+fn is_index_table_segment_key(ul: &Ul) -> bool {
+    ul.equals_with_mask(&Ul::from_bytes(INDEX_TABLE_KEY_BYTES), INDEX_TABLE_KEY_MASK)
+}
+
+fn is_generic_container_key(ul: &Ul) -> bool {
+    ul.equals_with_mask(&Ul::from_bytes(GC_KEY_BYTES), GC_KEY_MASK)
+}
+
+/// Find the Primer Pack among the next KLVs; returns it with the stream
+/// position of its key.
 fn find_primer_pack<R: Read + Seek>(
     klv: &mut KlvStream<R>,
-) -> Result<PrimerPack, MxfFragmentError> {
+) -> Result<(PrimerPack, u64), MxfFragmentError> {
     for _ in 0..32 {
-        let triplet = klv
-            .read_triplet()
+        let start = klv.position();
+        let header = klv
+            .read_header()
             .map_err(|e| MxfFragmentError::Klv(e.to_string()))?
             .ok_or(MxfFragmentError::MissingPrimerPack)?;
-        if is_fill_item(&triplet) {
+        if !is_metadata_group(&header.key) {
+            skip(klv, header)?;
             continue;
         }
+        let triplet = klv
+            .read_value(header)
+            .map_err(|e| MxfFragmentError::Klv(e.to_string()))?;
         if let Some(p) = PrimerPack::from_triplet(&triplet)? {
-            return Ok(p);
+            return Ok((p, start));
         }
     }
     Err(MxfFragmentError::MissingPrimerPack)
 }
 
+/// Collect the header metadata sets after the Primer Pack, up to `end`
+/// (a stream position) when the partition gives a HeaderByteCount.
 fn collect_local_sets<R: Read + Seek>(
     klv: &mut KlvStream<R>,
     primer: &PrimerPack,
-    header_byte_count: u64,
+    end: Option<u64>,
 ) -> Result<Vec<LocalSet>, MxfFragmentError> {
-    let index_key = Ul::from_bytes(INDEX_TABLE_KEY_BYTES);
     let mut sets = Vec::new();
-    let mut bytes_read: u64 = 0;
 
     loop {
-        if header_byte_count > 0 && bytes_read >= header_byte_count {
+        if end.is_some_and(|end| klv.position() >= end) {
             break;
         }
 
-        let triplet = match klv
-            .read_triplet()
+        let header = match klv
+            .read_header()
             .map_err(|e| MxfFragmentError::Klv(e.to_string()))?
         {
-            Some(t) => t,
+            Some(h) => h,
             None => break,
         };
 
-        // Stop at index table segment.
-        if triplet
-            .key
-            .as_ul()
-            .map(|ul| {
-                *ul.as_bytes() == INDEX_TABLE_KEY_BYTES || ul.equals_with_mask(&index_key, 0xFF7F)
-            })
-            .unwrap_or(false)
-        {
+        // Header metadata ends at an index table segment, the essence
+        // container (essence elements, system items, encrypted triplets)
+        // or the next partition.
+        if header.key.as_ul().is_some_and(|ul| {
+            is_index_table_segment_key(ul)
+                || is_generic_container_key(ul)
+                || smpte_mxf::is_partition_pack_key(ul)
+        }) {
             break;
         }
 
-        bytes_read += (16 + triplet.value.len() + 4) as u64;
-
-        if is_fill_item(&triplet) {
+        if !is_metadata_group(&header.key) {
+            skip(klv, header)?;
             continue;
         }
 
-        if smpte_mxf::is_partition_pack_key(
-            triplet.key.as_ul().unwrap_or(&Ul::from_bytes([0u8; 16])),
-        ) {
-            continue;
-        }
+        let triplet = klv
+            .read_value(header)
+            .map_err(|e| MxfFragmentError::Klv(e.to_string()))?;
 
         match LocalSet::from_triplet(&triplet, &primer.local_tag_register) {
             Ok(set) => sets.push(set),
@@ -420,6 +455,18 @@ fn collect_local_sets<R: Read + Seek>(
     }
 
     Ok(sets)
+}
+
+/// A group (set or pack) other than KLV fill: the only KLVs whose values
+/// the conversion reads.
+fn is_metadata_group(key: &Auid) -> bool {
+    key.as_ul()
+        .is_some_and(|ul| ul.is_group_key() && !is_fill_key(ul))
+}
+
+fn skip<R: Read + Seek>(klv: &mut KlvStream<R>, header: KlvHeader) -> Result<(), MxfFragmentError> {
+    klv.skip_value(header)
+        .map_err(|e| MxfFragmentError::Klv(e.to_string()))
 }
 
 // ── Error type ────────────────────────────────────────────────────────────────
@@ -442,4 +489,39 @@ pub enum MxfFragmentError {
     MissingPrimerPack,
     #[error("no root object found in header metadata")]
     MissingRootObject,
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn preface_key_ignores_version_byte_only() {
+        let mut k = PREFACE_KEY_BYTES;
+        k[7] = 0x02; // byte 8: registry version (vvh, ST 377-1:2011 Table 16)
+        assert!(is_preface_key(&Ul::from_bytes(k)));
+
+        let mut k = PREFACE_KEY_BYTES;
+        k[8] = 0x0E; // byte 9: item designator must match
+        assert!(!is_preface_key(&Ul::from_bytes(k)));
+
+        let mut k = PREFACE_KEY_BYTES;
+        k[5] = 0x13; // byte 6: Preface is "53h only" (Table 17)
+        assert!(!is_preface_key(&Ul::from_bytes(k)));
+    }
+
+    #[test]
+    fn index_table_segment_key_variants() {
+        // ST 377-1:2011 §11.2.2 Table 25: byte 6 is 53h or 13h.
+        let mut k = INDEX_TABLE_KEY_BYTES;
+        assert!(is_index_table_segment_key(&Ul::from_bytes(k)));
+        k[5] = 0x13;
+        assert!(is_index_table_segment_key(&Ul::from_bytes(k)));
+        k[7] = 0x02;
+        assert!(is_index_table_segment_key(&Ul::from_bytes(k)));
+
+        let mut k = INDEX_TABLE_KEY_BYTES;
+        k[8] = 0x0E; // byte 9: item designator must match
+        assert!(!is_index_table_segment_key(&Ul::from_bytes(k)));
+    }
 }

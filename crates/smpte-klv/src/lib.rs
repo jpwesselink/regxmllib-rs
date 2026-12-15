@@ -11,5 +11,5 @@ pub mod triplet;
 
 pub use error::KlvError;
 pub use local_set::{LocalSet, LocalTagRegister};
-pub use stream::KlvStream;
+pub use stream::{KlvHeader, KlvStream};
 pub use triplet::MemoryTriplet;

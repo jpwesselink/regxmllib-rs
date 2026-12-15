@@ -1,6 +1,5 @@
 # Rust
 /target/
-Cargo.lock
 
 # npm
 npm/node_modules/
@@ -12,12 +11,13 @@ npm/**/*.tgz
 npm/**/bin/regxmllib-rs
 npm/**/bin/regxmllib-rs.exe
 
+# Licence files, copied into the npm packages before packing
+npm/**/LICENSE
+npm/**/THIRD-PARTY-NOTICES
+
 # Test output
 /out/
 /metadict.xml
-
-# Claude Code local settings
-.claude/
 
 # Editor / OS
 .DS_Store

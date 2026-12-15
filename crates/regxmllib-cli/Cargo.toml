@@ -10,7 +10,7 @@ authors.workspace      = true
 description  = "Java-free RegXML CLI toolchain — drop-in replacement for sandflow/regxmllib"
 keywords     = ["smpte", "regxml", "mxf", "cli", "st2001"]
 categories   = ["command-line-utilities", "multimedia"]
-include      = ["src/**", "registers/**"]
+include      = ["src/**", "registers/**", "LICENSE", "THIRD-PARTY-NOTICES"]
 
 [[bin]]
 name = "regxmllib-rs"

@@ -26,23 +26,39 @@ fn flatten_xml(xml: &[u8]) -> Vec<XmlLeaf> {
     use quick_xml::{events::Event, name::ResolveResult, NsReader};
 
     let mut reader = NsReader::from_reader(xml);
-    reader.config_mut().trim_text(true);
 
     let mut leaves = Vec::new();
     let mut tag_stack: Vec<String> = Vec::new();
+    // The escaped text of the current element. The reader reports entity
+    // and character references (`&amp;`, `&#NNN;`) as their own events
+    // between text events, so the pieces are joined and unescaped once
+    // the element's text ends, before comparing, so that different
+    // serialisation choices (`"` vs `&quot;`) do not cause false mismatches.
+    let mut text = String::new();
+    let flush = |text: &mut String, tag_stack: &[String], leaves: &mut Vec<XmlLeaf>| {
+        let unescaped = quick_xml::escape::unescape(text)
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        if !unescaped.is_empty() {
+            if let Some(tag) = tag_stack.last().cloned() {
+                leaves.push(XmlLeaf {
+                    tag,
+                    text: unescaped,
+                });
+            }
+        }
+        text.clear();
+    };
 
     loop {
         match reader.read_resolved_event() {
             Ok((ns, Event::Start(e))) => {
+                flush(&mut text, &tag_stack, &mut leaves);
                 let ns_str = match ns {
-                    ResolveResult::Bound(n) => {
-                        std::str::from_utf8(n.into_inner()).unwrap_or("").to_owned()
-                    }
+                    ResolveResult::Bound(n) => n.into_inner().to_owned(),
                     _ => String::new(),
                 };
-                let local = std::str::from_utf8(e.local_name().into_inner())
-                    .unwrap_or("")
-                    .to_owned();
+                let local = e.local_name().into_inner().to_owned();
                 let clark = if ns_str.is_empty() {
                     local
                 } else {
@@ -50,21 +66,14 @@ fn flatten_xml(xml: &[u8]) -> Vec<XmlLeaf> {
                 };
                 tag_stack.push(clark);
             }
-            Ok((_, Event::Text(t))) => {
-                // Decode XML entities (&amp; &lt; &quot; &#NNN; etc.) before
-                // comparing so that different serialisation choices (e.g. `"`
-                // vs `&quot;`) do not cause false mismatches.
-                let text = t
-                    .unescape()
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_default();
-                if !text.is_empty() {
-                    if let Some(tag) = tag_stack.last().cloned() {
-                        leaves.push(XmlLeaf { tag, text });
-                    }
-                }
+            Ok((_, Event::Text(t))) => text.push_str(&t.into_inner()),
+            Ok((_, Event::GeneralRef(r))) => {
+                text.push('&');
+                text.push_str(&r.into_inner());
+                text.push(';');
             }
             Ok((_, Event::End(_))) => {
+                flush(&mut text, &tag_stack, &mut leaves);
                 tag_stack.pop();
             }
             Ok((_, Event::Eof)) => break,

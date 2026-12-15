@@ -11,7 +11,7 @@ pub mod rip;
 pub mod seek;
 
 pub use error::MxfError;
-pub use fill::is_fill_item;
+pub use fill::{is_fill_item, is_fill_key};
 pub use partition::{is_partition_pack_key, PartitionKind, PartitionPack, PartitionStatus};
 pub use primer::PrimerPack;
 pub use rip::{RandomIndexPack, RipEntry};

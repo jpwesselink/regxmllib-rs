@@ -10,6 +10,7 @@ authors.workspace      = true
 description  = "SMPTE ST 335/395 register XML import, metadictionary, and definition resolver"
 keywords     = ["smpte", "regxml", "mxf", "metadictionary", "st2001"]
 categories   = ["encoding", "multimedia", "parser-implementations"]
+exclude      = ["tests/"]
 
 [dependencies]
 smpte-types = { path = "../smpte-types", version = "0.1.1" }
