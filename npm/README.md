@@ -5,7 +5,7 @@ This folder contains npm packages for distributing prebuilt `regxmllib-rs` CLI b
 ## Package layout
 
 - `regxmllib-rs`: main launcher package (`npx regxmllib-rs ...`)
-- `regxmllib-rs-<os>-<arch>`: platform binary packages (optionalDependencies)
+- `@regxmllib-rs/<os>-<arch>`: platform binary packages (optionalDependencies)
 
 ## Supported targets
 

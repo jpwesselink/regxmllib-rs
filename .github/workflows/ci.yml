@@ -68,3 +68,20 @@ jobs:
 
       - name: cargo audit
         run: cargo audit
+
+  npm-packages:
+    name: npm package manifests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 23
+
+      - name: Check names, scope and versions
+        run: |
+          for dir in npm/regxmllib-rs*/; do cp LICENSE THIRD-PARTY-NOTICES "$dir"; done
+          cd npm && node ./scripts/check-packages.ts

@@ -4,12 +4,12 @@ const { spawnSync } = require('node:child_process');
 const { platform, arch } = require('node:process');
 
 const targetMap = {
-  'darwin:x64': 'regxmllib-rs-darwin-x64',
-  'darwin:arm64': 'regxmllib-rs-darwin-arm64',
-  'linux:x64': 'regxmllib-rs-linux-x64',
-  'linux:arm64': 'regxmllib-rs-linux-arm64',
-  'win32:x64': 'regxmllib-rs-win32-x64',
-  'win32:arm64': 'regxmllib-rs-win32-arm64'
+  'darwin:x64': '@regxmllib-rs/darwin-x64',
+  'darwin:arm64': '@regxmllib-rs/darwin-arm64',
+  'linux:x64': '@regxmllib-rs/linux-x64',
+  'linux:arm64': '@regxmllib-rs/linux-arm64',
+  'win32:x64': '@regxmllib-rs/win32-x64',
+  'win32:arm64': '@regxmllib-rs/win32-arm64'
 };
 
 const key = `${platform}:${arch}`;

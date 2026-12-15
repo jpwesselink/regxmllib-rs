@@ -163,6 +163,10 @@ jobs:
           npm pack ./regxmllib-rs-win32-arm64
           npm pack ./regxmllib-rs
 
+      # The launcher is published only if every platform package published.
+      # A launcher that points at a missing platform package leaves that name
+      # open; under the @regxmllib-rs scope only we can publish it, but users on
+      # that platform would still get no binary.
       - name: Publish platform packages
         if: ${{ !inputs.dry_run }}
         env:
@@ -173,8 +177,8 @@ jobs:
           npm publish ./regxmllib-rs-darwin-arm64 --access public
           npm publish ./regxmllib-rs-linux-x64 --access public
           npm publish ./regxmllib-rs-linux-arm64 --access public
-          npm publish ./regxmllib-rs-win32-x64 --access public || echo "win32-x64 blocked by npm spam filter — publish manually once unblocked"
-          npm publish ./regxmllib-rs-win32-arm64 --access public || echo "win32-arm64 blocked by npm spam filter — publish manually once unblocked"
+          npm publish ./regxmllib-rs-win32-x64 --access public
+          npm publish ./regxmllib-rs-win32-arm64 --access public
 
       - name: Publish launcher package
         if: ${{ !inputs.dry_run }}

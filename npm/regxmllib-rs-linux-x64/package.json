@@ -1,7 +1,7 @@
 {
-  "name": "regxmllib-rs-linux-x64",
-  "version": "0.1.3",
-  "description": "Prebuilt regxmllib-rs binary for linux-x64",
+  "name": "@regxmllib-rs/linux-x64",
+  "version": "0.2.0",
+  "description": "Prebuilt regxmllib-rs binary for linux-x64. Installed by the regxmllib-rs package; do not install it directly.",
   "license": "MIT",
   "os": [
     "linux"
@@ -13,5 +13,12 @@
     "bin",
     "LICENSE",
     "THIRD-PARTY-NOTICES"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpwesselink/regxmllib-rs.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
