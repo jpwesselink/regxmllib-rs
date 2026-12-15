@@ -132,6 +132,8 @@ pub struct FragmentBuilder<'dict, R: DefinitionResolver> {
     auid_namer: Option<Box<dyn AuidNamer>>,
     /// namespace URI → prefix (e.g. REGXML_NS → "reg")
     ns_prefixes: HashMap<String, String>,
+    /// InstanceUIDs of the objects written by the current conversion.
+    written: HashSet<Auid>,
 }
 
 impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
@@ -144,6 +146,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             handler: None,
             auid_namer: None,
             ns_prefixes,
+            written: HashSet::new(),
         }
     }
 
@@ -168,6 +171,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
         let mut visited = HashSet::new();
+        self.written.clear();
         self.apply_rule3(group, writer, &mut visited)
     }
 
@@ -261,6 +265,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                     "circular strong reference detected",
                 )?;
                 return Ok(());
+            }
+            // A Strong Reference is one-to-one (ST 377-1:2011 §4.1): an
+            // object reached a second time is not written again. Writing it
+            // again would let a file of a few kilobytes, each set
+            // referencing the next twice, expand to gigabytes.
+            if !self.written.insert(uid) {
+                return Err(FragmentError::Fatal(format!(
+                    "object {uid} is the target of more than one strong reference \
+                     (ST 377-1:2011 §4.1: a Strong Reference is one-to-one)"
+                )));
             }
             visited.insert(uid);
         }
