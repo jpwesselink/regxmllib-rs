@@ -210,8 +210,10 @@ fn extract_partition_metadata<R: Read + Seek>(
     // Find the PrimerPack.
     let (primer, primer_start) = find_primer_pack(&mut klv)?;
 
-    // HeaderByteCount starts at the first byte of the Primer Pack key.
-    let end = (pp.header_byte_count > 0).then(|| primer_start + pp.header_byte_count);
+    // HeaderByteCount starts at the first byte of the Primer Pack key. It comes
+    // from the file, so a huge value must not overflow: saturate and read on to
+    // the first index, essence or partition key instead.
+    let end = (pp.header_byte_count > 0).then(|| primer_start.saturating_add(pp.header_byte_count));
 
     // Collect all local sets.
     let all_sets = collect_local_sets(&mut klv, &primer, end)?;

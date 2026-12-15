@@ -949,13 +949,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         if data.len() < 8 {
             return write_text(writer, &hex_bytes(data));
         }
-        let count = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
-        let item_len = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
+        let count = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+        let item_len = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
         let body = &data[8..];
 
+        let item_len = usize::try_from(item_len).unwrap_or(usize::MAX);
         if item_len == 0 {
             return Ok(());
         }
+        // Only the items that are present; a larger declared count stops there.
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
 
         let elem_td = match self.resolver.get_definition(elem_type_id) {
             Some(Definition::Type(t)) => t.clone(),
@@ -972,13 +975,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let item_prefix = self.ns_prefix(&item_ns);
         let item_tag = format!("{}:{}", item_prefix, item_sym);
 
-        for i in 0..count {
-            let start = i * item_len;
-            let end = start + item_len;
-            if end > body.len() {
-                break;
-            }
-            let slice = &body[start..end];
+        for slice in body.chunks_exact(item_len).take(count) {
             if is_strong_ref {
                 self.apply_rule5(&elem_td, slice, writer, visited)?;
             } else {
@@ -1525,5 +1522,88 @@ mod tests {
     #[test]
     fn text_keeps_st2001_escapes_and_non_ascii() {
         assert_eq!(written("$#x1; caf\u{e9}"), "$#x1; caf\u{e9}");
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use regxml_dict::definition::IntegerTypeDef;
+
+    use super::*;
+
+    const UINT32: [u8; 16] = [
+        0x06, 0x0E, 0x2B, 0x34, 0x01, 0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x03, 0x00, 0x00, 0x00,
+        0x00,
+    ];
+
+    struct OneType(Definition);
+
+    impl DefinitionResolver for OneType {
+        fn get_definition(&self, id: &Auid) -> Option<&Definition> {
+            (*id == Auid::from_bytes(UINT32)).then_some(&self.0)
+        }
+        fn get_subclasses_of(&self, _: &ClassDefinition) -> Vec<Auid> {
+            Vec::new()
+        }
+        fn get_members_of(&self, _: &ClassDefinition) -> Vec<Auid> {
+            Vec::new()
+        }
+    }
+
+    fn resolver() -> OneType {
+        OneType(Definition::Type(TypeDefinition::Integer(IntegerTypeDef {
+            identification: Auid::from_bytes(UINT32),
+            symbol: "UInt32".into(),
+            namespace: REGXML_NS.into(),
+            size: 4,
+            is_signed: false,
+        })))
+    }
+
+    /// Batch of UInt32 with the given header and the values 7, 8, ... behind it.
+    fn batch_xml(count: u32, item_len: u32, items: u32) -> String {
+        let mut data = Vec::new();
+        data.extend(count.to_be_bytes());
+        data.extend(item_len.to_be_bytes());
+        for i in 0..items {
+            data.extend((7 + i).to_be_bytes());
+        }
+        let resolver = resolver();
+        let mut builder = FragmentBuilder::new(&resolver);
+        let mut w = Writer::new(Vec::new());
+        builder
+            .rule5_batch_or_array(
+                &Auid::from_bytes(UINT32),
+                &data,
+                &mut w,
+                &mut HashSet::new(),
+            )
+            .unwrap();
+        String::from_utf8(w.into_inner()).unwrap()
+    }
+
+    #[test]
+    fn writes_each_item() {
+        assert_eq!(
+            batch_xml(2, 4, 2),
+            "<reg:UInt32>7</reg:UInt32><reg:UInt32>8</reg:UInt32>"
+        );
+    }
+
+    #[test]
+    fn a_huge_count_writes_only_the_items_present() {
+        assert_eq!(
+            batch_xml(u32::MAX, 4, 2),
+            "<reg:UInt32>7</reg:UInt32><reg:UInt32>8</reg:UInt32>"
+        );
+        assert_eq!(
+            batch_xml(3, 4, 2),
+            "<reg:UInt32>7</reg:UInt32><reg:UInt32>8</reg:UInt32>"
+        );
+    }
+
+    #[test]
+    fn a_huge_item_length_writes_nothing() {
+        assert_eq!(batch_xml(1, u32::MAX, 2), "");
     }
 }

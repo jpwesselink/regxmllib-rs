@@ -3,6 +3,7 @@
 //! Provides [`PartitionPack`], [`PrimerPack`], [`RandomIndexPack`],
 //! fill item detection, and partition seek helpers.
 
+mod batch;
 pub mod error;
 pub mod fill;
 pub mod partition;

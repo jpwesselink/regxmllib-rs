@@ -1,10 +1,13 @@
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use smpte_types::Auid;
 
 use crate::{ber::read_ber_length_with_size, KlvError, MemoryTriplet};
 
 const DEFAULT_MAX_VALUE_LEN: u64 = 256 * 1024 * 1024; // 256 MiB
+
+/// Most that is reserved for a value before any of it has been read.
+const INITIAL_VALUE_CAPACITY: usize = 64 * 1024;
 
 /// The key and length of a KLV triplet whose value has not been read yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,8 +88,16 @@ impl<R: Read + Seek> KlvStream<R> {
             return Err(KlvError::ValueTooLarge(header.length, self.max_value_len));
         }
 
-        let mut value = vec![0u8; header.length as usize];
-        self.inner.read_exact(&mut value)?;
+        let len = usize::try_from(header.length)
+            .map_err(|_| KlvError::ValueTooLarge(header.length, usize::MAX as u64))?;
+        // Grow with the bytes actually read, not the declared length.
+        let mut value = Vec::with_capacity(len.min(INITIAL_VALUE_CAPACITY));
+        (&mut self.inner)
+            .take(header.length)
+            .read_to_end(&mut value)?;
+        if value.len() != len {
+            return Err(KlvError::Io(io::ErrorKind::UnexpectedEof.into()));
+        }
         self.position += header.length;
 
         Ok(MemoryTriplet {
@@ -167,6 +178,47 @@ mod tests {
         let next = klv.read_triplet().unwrap().unwrap();
         assert_eq!(next.key, Auid::from_bytes(KEY_A));
         assert_eq!(next.value, vec![0xCC]);
+    }
+
+    fn assert_short_value_is_an_error(declared: u64, present: usize) {
+        let mut data = KEY_B.to_vec();
+        data.push(0x88);
+        data.extend(declared.to_be_bytes());
+        data.extend(vec![0xDD; present]);
+
+        let mut klv = KlvStream::new(Cursor::new(data)).with_max_value_len(u64::MAX);
+        match klv.read_triplet() {
+            Err(KlvError::Io(e)) => assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof),
+            Err(KlvError::ValueTooLarge(..)) if usize::try_from(declared).is_err() => {}
+            other => panic!("expected an error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_declared_length_past_the_end_is_an_error() {
+        assert_short_value_is_an_error(0xFFFF_FFFF, 16);
+        assert_short_value_is_an_error(u64::MAX, 16);
+        // One byte short.
+        assert_short_value_is_an_error(17, 16);
+        assert_short_value_is_an_error(INITIAL_VALUE_CAPACITY as u64 + 1, INITIAL_VALUE_CAPACITY);
+    }
+
+    #[test]
+    fn a_value_larger_than_the_initial_capacity_reads_whole() {
+        let len = INITIAL_VALUE_CAPACITY * 3 + 5;
+        let mut data = KEY_A.to_vec();
+        data.push(0x83);
+        data.extend(&(len as u32).to_be_bytes()[1..]);
+        data.extend((0..len).map(|i| i as u8));
+        data.extend(KEY_B);
+        data.extend([0x01, 0xEE]);
+
+        let mut klv = KlvStream::new(Cursor::new(data));
+        let a = klv.read_triplet().unwrap().unwrap();
+        assert_eq!(a.value.len(), len);
+        assert_eq!(a.value[len - 1], (len - 1) as u8);
+        let b = klv.read_triplet().unwrap().unwrap();
+        assert_eq!(b.value, vec![0xEE]);
     }
 
     #[test]
