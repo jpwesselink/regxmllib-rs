@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1](https://github.com/jpwesselink/regxmllib-rs/compare/regxmllib-cli-v0.2.0...regxmllib-cli-v0.2.1) - 2026-12-15
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.2.0](https://github.com/jpwesselink/regxmllib-rs/compare/regxmllib-cli-v0.1.1...regxmllib-cli-v0.2.0) - 2026-12-15
 
 ### Other
