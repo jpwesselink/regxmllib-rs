@@ -299,7 +299,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regxml"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "encoding_rs",
  "half",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "regxml-dict"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "quick-xml",
  "roxmltree",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "regxmllib-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -406,7 +406,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smpte-klv"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "smpte-types",
  "thiserror",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "smpte-mxf"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "smpte-klv",
  "smpte-types",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "smpte-types"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "half",
  "thiserror",
