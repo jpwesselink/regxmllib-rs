@@ -12,7 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Other
 
 - refuse an object reached by a second strong reference
-- release v0.2.1
 
 ## [0.2.1](https://github.com/jpwesselink/regxmllib-rs/compare/regxml-v0.2.0...regxml-v0.2.1) - 2026-12-15
 

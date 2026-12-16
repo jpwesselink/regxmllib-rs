@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
-- release v0.2.1
+- update Cargo.toml dependencies
 
 ## [0.2.1](https://github.com/jpwesselink/regxmllib-rs/compare/regxml-dict-v0.2.0...regxml-dict-v0.2.1) - 2026-12-15
 
