@@ -12,5 +12,5 @@ keywords     = ["smpte", "mxf", "klv", "ber", "st336"]
 categories   = ["encoding", "multimedia", "parser-implementations"]
 
 [dependencies]
-smpte-types = { path = "../smpte-types", version = "0.2.1" }
+smpte-types = { path = "../smpte-types", version = "0.2.2" }
 thiserror   = { workspace = true }
