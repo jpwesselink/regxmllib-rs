@@ -156,6 +156,12 @@ fn an_object_referenced_twice_is_refused() {
         .expect_err("a second strong reference to an object")
         .to_string();
     assert!(err.contains("more than one strong reference"), "{err}");
+    // Set 40, reached first (depth first): named as the UUID it is,
+    // though its first byte (11h) reads as a UL.
+    assert!(
+        err.contains("object urn:uuid:11111111-1111-1111-1111-111100000028 "),
+        "{err}"
+    );
     assert!(
         written < 64 * 1024,
         "{written} bytes written before the refusal"

@@ -257,11 +257,14 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
 
         // 3. Circular strong-reference detection.
         if let Some(uid) = instance_uid {
+            // An InstanceUID is a UUID (ST 377-1 §9.3.1), whatever bit 7 of
+            // its first byte is: name it as one in messages.
+            let uid_text = instance_uid_text(uid);
             if visited.contains(&uid) {
                 self.fire_event(
                     EventCode::CircularStrongReference,
                     EventSeverity::Warn,
-                    &uid.to_string(),
+                    &uid_text,
                     "circular strong reference detected",
                 )?;
                 return Ok(());
@@ -272,7 +275,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             // referencing the next twice, expand to gigabytes.
             if !self.written.insert(uid) {
                 return Err(FragmentError::Fatal(format!(
-                    "object {uid} is the target of more than one strong reference \
+                    "object {uid_text} is the target of more than one strong reference \
                      (ST 377-1:2011 §4.1: a Strong Reference is one-to-one)"
                 )));
             }
@@ -1513,9 +1516,46 @@ fn write_text(writer: &mut Writer<impl Write>, text: &str) -> Result<(), Fragmen
         .map_err(|e| FragmentError::Xml(e.to_string()))
 }
 
+/// An InstanceUID as `urn:uuid:…` text: its 16 bytes in the order they are
+/// stored, whether [`Auid::from_bytes`] read them as a UL or a UUID.
+fn instance_uid_text(uid: Auid) -> String {
+    let bytes = match uid {
+        Auid::Ul(ul) => *ul.as_bytes(),
+        // `from_bytes_mxf` swapped the halves: swap them back.
+        Auid::Uuid(u) => {
+            let b = u.as_inner().as_bytes();
+            let mut stored = [0u8; 16];
+            stored[..8].copy_from_slice(&b[8..]);
+            stored[8..].copy_from_slice(&b[..8]);
+            stored
+        }
+    };
+    format!("urn:uuid:{}", smpte_types::Uuid::from_bytes(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An InstanceUID is named as a UUID whichever way bit 7 of its first
+    /// byte reads, and with its bytes in the order they are stored.
+    #[test]
+    fn instance_uid_text_is_the_stored_uuid() {
+        let low = [
+            0x6d, 0x23, 0x5e, 0xe6, 0xc1, 0x26, 0x45, 0x42, 0x9d, 0x2f, 0x2e, 0x79, 0x90, 0x48,
+            0xc5, 0x02,
+        ];
+        assert_eq!(
+            instance_uid_text(Auid::from_bytes(low)),
+            "urn:uuid:6d235ee6-c126-4542-9d2f-2e799048c502"
+        );
+        let mut high = low;
+        high[0] = 0xed;
+        assert_eq!(
+            instance_uid_text(Auid::from_bytes(high)),
+            "urn:uuid:ed235ee6-c126-4542-9d2f-2e799048c502"
+        );
+    }
 
     fn written(text: &str) -> String {
         let mut w = Writer::new(Vec::new());
