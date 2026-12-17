@@ -17,11 +17,11 @@ name = "regxmllib-rs"
 path = "src/bin/regxmllib_rs.rs"
 
 [dependencies]
-smpte-types = { path = "../smpte-types", version = "0.2.2" }
-smpte-klv   = { path = "../smpte-klv", version = "0.2.2" }
-smpte-mxf   = { path = "../smpte-mxf", version = "0.2.2" }
-regxml-dict = { path = "../regxml-dict", version = "0.2.2" }
-regxml      = { path = "../regxml", version = "0.2.2" }
+smpte-types = { path = "../smpte-types", version = "0.2.3" }
+smpte-klv   = { path = "../smpte-klv", version = "0.2.3" }
+smpte-mxf   = { path = "../smpte-mxf", version = "0.2.3" }
+regxml-dict = { path = "../regxml-dict", version = "0.2.3" }
+regxml      = { path = "../regxml", version = "0.2.3" }
 clap        = { workspace = true }
 anyhow      = { workspace = true }
 tracing     = { workspace = true }
