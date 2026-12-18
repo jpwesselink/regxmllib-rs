@@ -9,6 +9,11 @@
     "label": "beta (main)",
     "path": "/beta/"
   },
-  "prs": [],
+  "prs": [
+    {
+      "label": "#28 feat/spec-schemas",
+      "path": "/pr-28/"
+    }
+  ],
   "latest": "/v0.3.1/"
 }
