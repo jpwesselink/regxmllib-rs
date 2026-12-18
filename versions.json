@@ -1,10 +1,5 @@
 {
   "stable": [],
   "beta": null,
-  "prs": [
-    {
-      "label": "#26 docs/site",
-      "path": "/pr-26/"
-    }
-  ]
+  "prs": []
 }
