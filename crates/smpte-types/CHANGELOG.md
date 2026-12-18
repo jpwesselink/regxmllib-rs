@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/jpwesselink/regxmllib-rs/compare/smpte-types-v0.2.3...smpte-types-v0.3.0) - 2026-12-18
+
+### Other
+
+- Merge pull request #23 from jpwesselink/feat/xml-schema
+- Generate XML Schemas per namespace, as Java regxmllib does
+- the identifier functions of Java's util package
+
 ## [0.2.1](https://github.com/jpwesselink/regxmllib-rs/compare/smpte-types-v0.2.0...smpte-types-v0.2.1) - 2026-12-15
 
 ### Other
