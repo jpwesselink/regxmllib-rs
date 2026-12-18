@@ -13,7 +13,7 @@ categories   = ["encoding", "multimedia", "parser-implementations"]
 exclude      = ["tests/"]
 
 [dependencies]
-smpte-types = { path = "../smpte-types", version = "0.2.3" }
+smpte-types = { path = "../smpte-types", version = "0.3.0" }
 thiserror   = { workspace = true }
 quick-xml   = { workspace = true }
 serde       = { workspace = true }
