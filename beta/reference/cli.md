@@ -18,7 +18,7 @@ Usage: regxmllib-rs <COMMAND>
 Commands:
   RegXMLDump                   Export MXF header metadata as RegXML (SMPTE ST 2001-1) [aliases: regxml-dump, regxml_dump, dump]
   XMLRegistersToDict           Convert SMPTE register XMLs into a compiled metadictionary XML [aliases: xml-registers-to-dict, xml_registers_to_dict]
-  GenerateDictionaryXMLSchema  Generate XML Schemas (one per namespace, reg.xsd, include.xsd) from RegXML metadictionaries [aliases: gen-dict-xsd, gen_dict_xsd]
+  GenerateDictionaryXMLSchema  Generate XML Schemas (one per namespace, reg.xsd, st2001-1a-2013.xsd, include.xsd) from RegXML metadictionaries [aliases: gen-dict-xsd, gen_dict_xsd]
   help                         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -113,13 +113,13 @@ Writes XML Schemas for RegXML.
 
 
 ````
-Generate XML Schemas (one per namespace, reg.xsd, include.xsd) from RegXML metadictionaries
+Generate XML Schemas (one per namespace, reg.xsd, st2001-1a-2013.xsd, include.xsd) from RegXML metadictionaries
 
 Usage: regxmllib-rs GenerateDictionaryXMLSchema [OPTIONS] --output <DIR>
 
 Options:
   -d, --dict <PATH>...  Metadictionary files or SMPTE registers, or directories of them (default: the embedded SMPTE registers)
-  -o, --output <DIR>    Output directory: one XSD per namespace, reg.xsd and include.xsd
+  -o, --output <DIR>    Output directory: one XSD per namespace, reg.xsd, st2001-1a-2013.xsd and include.xsd
   -h, --help            Print help
 ````
 
@@ -129,5 +129,5 @@ Options:
 | `-d` | built-in registers | Metadictionaries, or SMPTE registers (split by namespace), as files or directories. |
 | `-o` | (required) | An existing directory. |
 
-Writes one XSD per namespace (named after the namespace URI), `reg.xsd` and
-`include.xsd`. See [Generate XML Schemas](/regxmllib-rs/beta/how-to/generate-xsd.md).
+Writes one XSD per namespace (named after the namespace URI), `reg.xsd`,
+`st2001-1a-2013.xsd` and `include.xsd`. See [Generate XML Schemas](/regxmllib-rs/beta/how-to/generate-xsd.md).

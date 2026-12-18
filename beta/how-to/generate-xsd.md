@@ -19,7 +19,11 @@ This uses the built-in registers. The directory then holds:
 - one XSD per namespace, named after the namespace URI, for example
   `www-smpte-ra-org-reg-335-2012.xsd`;
 - `reg.xsd`, the baseline schema for the `reg:` attributes and data types,
-  in the namespace `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`;
+  in the namespace `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`.
+  ST 2001-1 gives this namespace no fixed name (it is the SchemeURI of the
+  baseline metadictionary); the name is regxmllib-rs's own;
+- `st2001-1a-2013.xsd`, the metadictionary schema of ST 2001-1 Annex A,
+  which `reg.xsd` includes;
 - `include.xsd`, which imports all of them. Validate against this one.
 
 With the built-in registers it also logs four `UnknownType` errors on
@@ -42,9 +46,16 @@ The single `metadict.xml` that `XMLRegistersToDict` writes does not work
 here: its definitions have no namespace, and the command stops with
 `… definitions have no namespace, so no target namespace for their XSD`.
 
+Metadictionaries are checked against the metadictionary schema of
+ST 2001-1. One that does not follow it gives a warning such as
+`dicts/x.xml: does not conform to ST 2001-1a: line 3: …`, and is used all
+the same.
+
 ## Validate RegXML
 
-Use an XSD 1.0 validator, for example `xmllint`:
+Use an XSD 1.0 validator, for example `xmllint`. The schemas import the
+XLink schema from `http://www.w3.org/1999/xlink.xsd`, so the validator
+needs the network, or a catalog with a local copy:
 
 ```bash
 regxmllib-rs RegXMLDump -i resources/test-mxf/video1.mxf -o video1.xml

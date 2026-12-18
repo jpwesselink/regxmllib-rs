@@ -178,7 +178,13 @@ and so never applies.
   the SMPTE registers directly; Java needs metadictionaries from
   `XMLRegistersToDict` first. Java's metadictionaries still work with `-d`.
 - **One output file.** `XMLRegistersToDict` writes one `metadict.xml`
-  instead of one file per namespace.
+  instead of one file per namespace. Its SchemeID and SchemeURI are
+  empty, and it has the 6-byte integer type `UInt48`, so it does not follow
+  the metadictionary schema of ST 2001-1 (document element ST 2001-1a).
+- **Metadictionaries are checked.** Metadictionaries given with `-d` are
+  validated against document elements ST 2001-1a and ST 2001-1b; a
+  violation is logged as a warning and the metadictionary is used all the
+  same. Java does not check them. Java's metadictionaries pass.
 - **No `GenerateXMLSchemaDocuments`.** It writes the XSD of Java's
   metadictionary format from its JAXB classes, and is not ported.
 - **Extras:** `-o` for the output file, several `-l` files, lower-case
@@ -197,7 +203,16 @@ schemas differ in a few places:
   because an object without the property has no value for it.
 - **Integer types of other sizes** than 1, 2, 4 or 8 bytes (`UInt48` in the
   current registers) get a range check. Java does not know these types.
-- **`PackageIDType`** in `reg.xsd` has no leading space in its pattern.
+- **`reg.xsd`** is written from the schema fragments of ST 2001-1 clause 9
+  (Rules 1, 2 and 6.8.1), not taken from Java. A comment at its top lists
+  where it departs from the fragments as printed: `PackageIDType` and
+  `HexByteArrayType` have no leading space in their patterns, and the
+  `restriction` of `ByteOrderType` is closed. Java keeps the space in
+  `PackageIDType`.
+- **The metadictionary schema.** `reg.xsd` includes
+  `st2001-1a-2013.xsd`, the metadictionary schema of ST 2001-1 Annex A, as
+  Rule 1 asks, and the command writes that file next to it. Java's
+  `reg.xsd` leaves the include out.
 - **Order.** Definitions are written in order of symbol, so the output does
   not depend on hash order, and there is no `Created:` date comment.
 
@@ -726,7 +741,11 @@ This uses the built-in registers. The directory then holds:
 - one XSD per namespace, named after the namespace URI, for example
   `www-smpte-ra-org-reg-335-2012.xsd`;
 - `reg.xsd`, the baseline schema for the `reg:` attributes and data types,
-  in the namespace `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`;
+  in the namespace `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`.
+  ST 2001-1 gives this namespace no fixed name (it is the SchemeURI of the
+  baseline metadictionary); the name is regxmllib-rs's own;
+- `st2001-1a-2013.xsd`, the metadictionary schema of ST 2001-1 Annex A,
+  which `reg.xsd` includes;
 - `include.xsd`, which imports all of them. Validate against this one.
 
 With the built-in registers it also logs four `UnknownType` errors on
@@ -749,9 +768,16 @@ The single `metadict.xml` that `XMLRegistersToDict` writes does not work
 here: its definitions have no namespace, and the command stops with
 `… definitions have no namespace, so no target namespace for their XSD`.
 
+Metadictionaries are checked against the metadictionary schema of
+ST 2001-1. One that does not follow it gives a warning such as
+`dicts/x.xml: does not conform to ST 2001-1a: line 3: …`, and is used all
+the same.
+
 ## Validate RegXML
 
-Use an XSD 1.0 validator, for example `xmllint`:
+Use an XSD 1.0 validator, for example `xmllint`. The schemas import the
+XLink schema from `http://www.w3.org/1999/xlink.xsd`, so the validator
+needs the network, or a catalog with a local copy:
 
 ```bash
 regxmllib-rs RegXMLDump -i resources/test-mxf/video1.mxf -o video1.xml
@@ -1132,7 +1158,7 @@ Usage: regxmllib-rs <COMMAND>
 Commands:
   RegXMLDump                   Export MXF header metadata as RegXML (SMPTE ST 2001-1) [aliases: regxml-dump, regxml_dump, dump]
   XMLRegistersToDict           Convert SMPTE register XMLs into a compiled metadictionary XML [aliases: xml-registers-to-dict, xml_registers_to_dict]
-  GenerateDictionaryXMLSchema  Generate XML Schemas (one per namespace, reg.xsd, include.xsd) from RegXML metadictionaries [aliases: gen-dict-xsd, gen_dict_xsd]
+  GenerateDictionaryXMLSchema  Generate XML Schemas (one per namespace, reg.xsd, st2001-1a-2013.xsd, include.xsd) from RegXML metadictionaries [aliases: gen-dict-xsd, gen_dict_xsd]
   help                         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1227,13 +1253,13 @@ Writes XML Schemas for RegXML.
 
 
 ````
-Generate XML Schemas (one per namespace, reg.xsd, include.xsd) from RegXML metadictionaries
+Generate XML Schemas (one per namespace, reg.xsd, st2001-1a-2013.xsd, include.xsd) from RegXML metadictionaries
 
 Usage: regxmllib-rs GenerateDictionaryXMLSchema [OPTIONS] --output <DIR>
 
 Options:
   -d, --dict <PATH>...  Metadictionary files or SMPTE registers, or directories of them (default: the embedded SMPTE registers)
-  -o, --output <DIR>    Output directory: one XSD per namespace, reg.xsd and include.xsd
+  -o, --output <DIR>    Output directory: one XSD per namespace, reg.xsd, st2001-1a-2013.xsd and include.xsd
   -h, --help            Print help
 ````
 
@@ -1243,8 +1269,8 @@ Options:
 | `-d` | built-in registers | Metadictionaries, or SMPTE registers (split by namespace), as files or directories. |
 | `-o` | (required) | An existing directory. |
 
-Writes one XSD per namespace (named after the namespace URI), `reg.xsd` and
-`include.xsd`. See [Generate XML Schemas](/regxmllib-rs/beta/how-to/generate-xsd.md).
+Writes one XSD per namespace (named after the namespace URI), `reg.xsd`,
+`st2001-1a-2013.xsd` and `include.xsd`. See [Generate XML Schemas](/regxmllib-rs/beta/how-to/generate-xsd.md).
 
 
 
@@ -1292,7 +1318,10 @@ what the subcommands call, with the built-in registers.
 The crates are MIT-licensed. They are a port of sandflow/regxmllib
 (BSD-2-Clause, by Pierre-Anthony Lemieux); each crate ships a
 `THIRD-PARTY-NOTICES` file with that licence. The `regxml` crate includes
-the baseline schema `reg.xsd` from regxmllib, and `regxmllib-cli` the SMPTE
+the baseline schema `reg.xsd`, written for regxmllib-rs from ST 2001-1;
+`regxml-dict` includes the metadictionary schemas of ST 2001-1 (document
+elements ST 2001-1a and ST 2001-1b, BSD-3-Clause, by SMPTE); and
+`regxmllib-cli` the SMPTE
 registers.
 
 
@@ -1433,7 +1462,9 @@ regxmllib stops with an error on LensSerialFloat).
 
 `GenerateDictionaryXMLSchema` and `XmlSchemaBuilder` apply rules 4 to 6 to
 each metadictionary. Rules 1 and 2 (baseline types and global attributes)
-are in `reg.xsd`, taken from Java regxmllib. Rule 3 (root element) is not
+are in `reg.xsd`, written from the schema fragments of the standard,
+with the types of rule 6.8.1 and the include of the metadictionary schema
+(document element ST 2001-1a). Rule 3 (root element) is not
 applied, since the output is fragments.
 
 | Rule | Definition | regxmllib-rs |

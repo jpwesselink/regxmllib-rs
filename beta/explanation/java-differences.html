@@ -5,13 +5,13 @@
 <title>Differences from Java regxmllib - regxmllib-rs</title>
 <script src="/regxmllib-rs/beta/version-switcher.js" defer><link rel="alternate" type="text/markdown" href="/regxmllib-rs/beta/explanation/java-differences.md"><link rel="describedby" href="/regxmllib-rs/beta/llms.txt">
   <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
-<link href="/regxmllib-rs/beta/static/css/styles.bbdf3e94f0.css" rel="stylesheet">
-<link rel="preload" href="/regxmllib-rs/beta/static/js/async/route-617798834d8f.7b005915db.js" as="script">
+<link href="/regxmllib-rs/beta/static/css/styles.e5279c11cc.css" rel="stylesheet">
+<link rel="preload" href="/regxmllib-rs/beta/static/js/async/route-617798834d8f.2afbbb313b.js" as="script">
 <script defer src="/regxmllib-rs/beta/static/js/styles.9e376c019d.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/lib-react.7f16ce0877.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/lib-router.436ef0b2f8.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/3.c3a85dbce9.js"></script>
-<script defer src="/regxmllib-rs/beta/static/js/index.3b869149c7.js"></script>
+<script defer src="/regxmllib-rs/beta/static/js/index.28bff7a226.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.2.0">
 <link rel="sitemap" type="application/xml" href="/regxmllib-rs/beta/sitemap.xml">
@@ -89,7 +89,13 @@ registers are in the binary, so <code>-d</code> and <code>-l</code> are optional
 the SMPTE registers directly; Java needs metadictionaries from
 <code>XMLRegistersToDict</code> first. Java&#x27;s metadictionaries still work with <code>-d</code>.</li>
 <li><strong>One output file.</strong> <code>XMLRegistersToDict</code> writes one <code>metadict.xml</code>
-instead of one file per namespace.</li>
+instead of one file per namespace. Its SchemeID and SchemeURI are
+empty, and it has the 6-byte integer type <code>UInt48</code>, so it does not follow
+the metadictionary schema of ST 2001-1 (document element ST 2001-1a).</li>
+<li><strong>Metadictionaries are checked.</strong> Metadictionaries given with <code>-d</code> are
+validated against document elements ST 2001-1a and ST 2001-1b; a
+violation is logged as a warning and the metadictionary is used all the
+same. Java does not check them. Java&#x27;s metadictionaries pass.</li>
 <li><strong>No <code>GenerateXMLSchemaDocuments</code>.</strong> It writes the XSD of Java&#x27;s
 metadictionary format from its JAXB classes, and is not ported.</li>
 <li><strong>Extras:</strong> <code>-o</code> for the output file, several <code>-l</code> files, lower-case
@@ -107,7 +113,16 @@ property is required. If the property is optional, so is <code>reg:uid</code>,
 because an object without the property has no value for it.</li>
 <li><strong>Integer types of other sizes</strong> than 1, 2, 4 or 8 bytes (<code>UInt48</code> in the
 current registers) get a range check. Java does not know these types.</li>
-<li><strong><code>PackageIDType</code></strong> in <code>reg.xsd</code> has no leading space in its pattern.</li>
+<li><strong><code>reg.xsd</code></strong> is written from the schema fragments of ST 2001-1 clause 9
+(Rules 1, 2 and 6.8.1), not taken from Java. A comment at its top lists
+where it departs from the fragments as printed: <code>PackageIDType</code> and
+<code>HexByteArrayType</code> have no leading space in their patterns, and the
+<code>restriction</code> of <code>ByteOrderType</code> is closed. Java keeps the space in
+<code>PackageIDType</code>.</li>
+<li><strong>The metadictionary schema.</strong> <code>reg.xsd</code> includes
+<code>st2001-1a-2013.xsd</code>, the metadictionary schema of ST 2001-1 Annex A, as
+Rule 1 asks, and the command writes that file next to it. Java&#x27;s
+<code>reg.xsd</code> leaves the include out.</li>
 <li><strong>Order.</strong> Definitions are written in order of symbol, so the output does
 not depend on hash order, and there is no <code>Created:</code> date comment.</li>
 </ul>

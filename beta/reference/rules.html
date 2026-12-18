@@ -5,13 +5,13 @@
 <title>ST 2001-1 rules - regxmllib-rs</title>
 <script src="/regxmllib-rs/beta/version-switcher.js" defer><link rel="alternate" type="text/markdown" href="/regxmllib-rs/beta/reference/rules.md"><link rel="describedby" href="/regxmllib-rs/beta/llms.txt">
   <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
-<link href="/regxmllib-rs/beta/static/css/styles.bbdf3e94f0.css" rel="stylesheet">
-<link rel="preload" href="/regxmllib-rs/beta/static/js/async/route-ec92ebbd8b85.2c563cae3d.js" as="script">
+<link href="/regxmllib-rs/beta/static/css/styles.e5279c11cc.css" rel="stylesheet">
+<link rel="preload" href="/regxmllib-rs/beta/static/js/async/route-ec92ebbd8b85.224e8f8812.js" as="script">
 <script defer src="/regxmllib-rs/beta/static/js/styles.9e376c019d.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/lib-react.7f16ce0877.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/lib-router.436ef0b2f8.js"></script>
 <script defer src="/regxmllib-rs/beta/static/js/3.c3a85dbce9.js"></script>
-<script defer src="/regxmllib-rs/beta/static/js/index.3b869149c7.js"></script>
+<script defer src="/regxmllib-rs/beta/static/js/index.28bff7a226.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.2.0">
 <link rel="sitemap" type="application/xml" href="/regxmllib-rs/beta/sitemap.xml">
@@ -38,7 +38,9 @@ regxmllib stops with an error on LensSerialFloat).</p>
 <h2 class="rp-toc-include" id="model-mapping-rules-clause-9"><a href="#model-mapping-rules-clause-9" class="rp-header-anchor rp-link" aria-hidden="true" tabindex="-1">#</a>Model mapping rules (clause 9)</h2>
 <p><code>GenerateDictionaryXMLSchema</code> and <code>XmlSchemaBuilder</code> apply rules 4 to 6 to
 each metadictionary. Rules 1 and 2 (baseline types and global attributes)
-are in <code>reg.xsd</code>, taken from Java regxmllib. Rule 3 (root element) is not
+are in <code>reg.xsd</code>, written from the schema fragments of the standard,
+with the types of rule 6.8.1 and the include of the metadictionary schema
+(document element ST 2001-1a). Rule 3 (root element) is not
 applied, since the output is fragments.</p>
 <div class="rp-table-scroll-container rp-scrollbar"><table><thead><tr><th>Rule</th><th>Definition</th><th>regxmllib-rs</th></tr></thead><tbody><tr><td>4</td><td>Class</td><td>An element per class, with its properties. <code>reg:uid</code> is optional when the unique identifier property is optional.</td></tr><tr><td>5</td><td>Property, Property Alias</td><td>An element per property.</td></tr><tr><td>6.1</td><td>Character</td><td>Implemented.</td></tr><tr><td>6.2</td><td>Enumeration</td><td>Implemented.</td></tr><tr><td>6.3</td><td>Extendible Enumeration</td><td>Any AUID, matching what rule 5.3 writes. The rule gives a union of the element names.</td></tr><tr><td>6.4</td><td>Fixed Array</td><td>Implemented.</td></tr><tr><td>6.5</td><td>Indirect</td><td>Mixed content with <code>processContents=&quot;skip&quot;</code>, as the rule gives it.</td></tr><tr><td>6.6</td><td>Integer</td><td>The XSD integer type of the size, or hexadecimal. Sizes other than 1, 2, 4 and 8 bytes (<code>UInt48</code>) get a range check.</td></tr><tr><td>6.7</td><td>Opaque</td><td>Implemented.</td></tr><tr><td>6.8</td><td>Record</td><td>Implemented; 6.8.1 for the well-known records.</td></tr><tr><td>6.9 to 6.15</td><td>Rename, Set, Stream, String, Strong and Weak Object Reference, Variable Array</td><td>Implemented.</td></tr></tbody></table></div>
 <p>Where these differ from Java&#x27;s schemas, see
