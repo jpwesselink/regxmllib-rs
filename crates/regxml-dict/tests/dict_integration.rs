@@ -253,3 +253,60 @@ fn import_groups_parent_class() {
         other => panic!("expected ClassDefinition, got {other:?}"),
     }
 }
+
+// ─── MetaDictionary::split_by_namespace ──────────────────────────────────────
+
+#[test]
+fn split_by_namespace_keeps_every_definition_and_membership() {
+    let types_xml = read_resource("registers/Types.xml");
+    let elements_xml = read_resource("registers/Elements.xml");
+    let groups_xml = read_resource("registers/Groups.xml");
+    let dict = import_registers(&[&types_xml, &elements_xml, &groups_xml]).expect("import failed");
+
+    let split = dict.split_by_namespace().expect("split failed");
+    assert!(split.dictionaries().len() > 1);
+
+    let total: usize = split
+        .dictionaries()
+        .iter()
+        .map(|d| d.definition_count())
+        .sum();
+    assert_eq!(total, dict.definition_count());
+
+    for d in split.dictionaries() {
+        for def in d.all_definitions() {
+            let ns = match def {
+                Definition::Class(c) => &c.namespace,
+                Definition::Property(p) => &p.namespace,
+                Definition::Type(t) => t.namespace(),
+            };
+            assert_eq!(
+                ns,
+                &d.scheme_uri,
+                "{} in the wrong dictionary",
+                def.symbol()
+            );
+        }
+    }
+
+    let sorted = |mut v: Vec<Auid>| {
+        v.sort_by_key(|a| a.to_string());
+        v
+    };
+    for def in dict.all_definitions() {
+        if let Definition::Class(c) = def {
+            assert_eq!(
+                sorted(split.get_members_of(c)),
+                sorted(dict.get_members_of(c)),
+                "members of {}",
+                c.symbol
+            );
+            assert_eq!(
+                sorted(split.get_subclasses_of(c)),
+                sorted(dict.get_subclasses_of(c)),
+                "subclasses of {}",
+                c.symbol
+            );
+        }
+    }
+}

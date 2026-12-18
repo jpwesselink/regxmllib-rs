@@ -166,6 +166,44 @@ impl MetaDictionary {
             .and_then(|id| self.definitions_by_auid.get(id))
     }
 
+    /// One dictionary per namespace, as Java regxmllib keeps a dictionary
+    /// per register namespace: each definition goes to the dictionary
+    /// whose scheme URI is its `namespace`, in order of namespace. A
+    /// property that is also a member of a class of another namespace (an
+    /// alias, see [`Self::add_alias`]) stays a member of it in the
+    /// dictionary of that class.
+    pub fn split_by_namespace(&self) -> Result<MetaDictionaryCollection, DictError> {
+        let mut by_ns: std::collections::BTreeMap<&str, MetaDictionary> = Default::default();
+        for def in self.definitions_by_auid.values() {
+            let ns = definition_namespace(def);
+            by_ns
+                .entry(ns)
+                .or_insert_with(|| MetaDictionary::new(ns, ""))
+                .add(def.clone())?;
+        }
+        for (class, members) in &self.members_of {
+            let Some(Definition::Class(c)) = self.definitions_by_auid.get(class) else {
+                continue;
+            };
+            for id in members {
+                let primary = matches!(
+                    self.definitions_by_auid.get(id),
+                    Some(Definition::Property(p)) if normalized(&p.member_of) == *class
+                );
+                if !primary {
+                    if let Some(d) = by_ns.get_mut(c.namespace.as_str()) {
+                        d.add_alias(id, class);
+                    }
+                }
+            }
+        }
+        let mut coll = MetaDictionaryCollection::new();
+        for (_, dict) in by_ns {
+            coll.add(dict)?;
+        }
+        Ok(coll)
+    }
+
     // ── to_xml ────────────────────────────────────────────────────────────────
 
     pub fn to_xml(&self) -> Result<Vec<u8>, DictError> {
@@ -248,6 +286,11 @@ impl MetaDictionaryCollection {
         Ok(coll)
     }
 
+    /// The dictionaries, in the order they were added.
+    pub fn dictionaries(&self) -> &[MetaDictionary] {
+        &self.dictionaries
+    }
+
     pub fn get_definition_by_symbol(&self, symbol: &str) -> Option<&Definition> {
         self.dictionaries
             .iter()
@@ -274,6 +317,14 @@ impl DefinitionResolver for MetaDictionaryCollection {
             .iter()
             .flat_map(|d| d.get_members_of(class))
             .collect()
+    }
+}
+
+fn definition_namespace(def: &Definition) -> &str {
+    match def {
+        Definition::Class(c) => &c.namespace,
+        Definition::Property(p) => &p.namespace,
+        Definition::Type(t) => t.namespace(),
     }
 }
 
