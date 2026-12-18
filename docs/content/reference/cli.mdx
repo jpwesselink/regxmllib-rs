@@ -1,0 +1,74 @@
+---
+title: CLI
+description: The regxmllib-rs commands RegXMLDump, XMLRegistersToDict and GenerateDictionaryXMLSchema, with their flags.
+---
+
+import { CliHelp } from '../components/CliHelp';
+
+# CLI
+
+All commands are subcommands of one binary, `regxmllib-rs`. The help texts
+below are the output of `--help`, generated from the binary when the site
+is built.
+
+<CliHelp command="regxmllib-rs" />
+
+## Flags in Java style
+
+Flags of more than one letter can be written with one dash, as Java
+regxmllib takes them (`-all`, `-header`, `-ed`), or with two
+(`--all`, `--header`, `--ed`). One-letter flags (`-i`, `-d`) take one dash.
+
+Each subcommand also has lower-case aliases, shown in the list above:
+`regxml-dump` or `dump` for `RegXMLDump`, and so on.
+
+## RegXMLDump
+
+Writes the RegXML of the header metadata of an MXF file.
+
+<CliHelp command="RegXMLDump" />
+
+| Flag | Default | Notes |
+|---|---|---|
+| `-d` | built-in registers | SMPTE registers (Elements, Groups, Types) or Java metadictionaries, as files or directories (all `*.xml` inside). One kind per call. |
+| `-l` | built-in Labels register | Names for the values of extendible enumerations, written in a comment after the UL. Several files are merged. |
+| `-i` | (required) | The MXF file. |
+| `-o` | standard output | The RegXML file. |
+| `-header` / `-footer` / `-auto` | `-header` | The partition to read. `-auto` reads the footer if it has header metadata, else the header. |
+| `-all` / `-ed` | `-all` | The whole `Preface` tree, or only the first essence descriptor. |
+
+Events of the conversion go to standard error; `RUST_LOG` sets the level
+(default `info`). See [Read the events](/how-to/events).
+
+Exit status: 0 on success, 1 on an error (unreadable file, no header
+metadata in the chosen partition, a fatal event), 2 on wrong flags.
+
+## XMLRegistersToDict
+
+Converts SMPTE register files into one metadictionary.
+
+<CliHelp command="XMLRegistersToDict" />
+
+At least one of `-e`, `-g`, `-t`, `-l` is needed. If `OUTPUT` is an existing
+directory, the file is `OUTPUT/metadict.xml`; otherwise `OUTPUT` is the file
+name. The command prints the number of definitions and the size written on
+standard error.
+
+Java writes one metadictionary per namespace; this command writes one file
+whose definitions have no namespace. `RegXMLDump` and
+`GenerateDictionaryXMLSchema` read the registers directly, so they do not
+need it.
+
+## GenerateDictionaryXMLSchema
+
+Writes XML Schemas for RegXML.
+
+<CliHelp command="GenerateDictionaryXMLSchema" />
+
+| Flag | Default | Notes |
+|---|---|---|
+| `-d` | built-in registers | Metadictionaries, or SMPTE registers (split by namespace), as files or directories. |
+| `-o` | (required) | An existing directory. |
+
+Writes one XSD per namespace (named after the namespace URI), `reg.xsd` and
+`include.xsd`. See [Generate XML Schemas](/how-to/generate-xsd).

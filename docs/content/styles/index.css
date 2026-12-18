@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+/* rspress uses `html.rp-dark` for dark mode; map Tailwind's `dark:` variant to it */
+@custom-variant dark (&:where(.rp-dark, .rp-dark *));
+
+/* Brand colours: teal. Light mode uses the darker shades and dark mode the
+   lighter ones, so text in the brand colour keeps a contrast of at least
+   4.5:1 (WCAG AA) on the page background in both. Links use
+   --rp-c-brand-dark in light mode and --rp-c-brand-light in dark mode. */
+:root {
+  --rp-c-brand: #0f766e;         /* teal-700, 5.5:1 on white */
+  --rp-c-brand-light: #14b8a6;   /* teal-500 */
+  --rp-c-brand-lighter: #99f6e4; /* teal-200 */
+  --rp-c-brand-dark: #115e59;    /* teal-800, 7.6:1 on white */
+  --rp-c-brand-darker: #134e4a;  /* teal-900 */
+  --rp-c-brand-tint: rgba(15, 118, 110, 0.12);
+  --rp-c-brand-rgb: 15, 118, 110;
+}
+
+html.rp-dark {
+  --rp-c-brand: #2dd4bf;         /* teal-400, 10:1 on #121212 */
+  --rp-c-brand-light: #5eead4;   /* teal-300, 12.7:1 on #121212 */
+  --rp-c-brand-lighter: #99f6e4; /* teal-200 */
+  --rp-c-brand-dark: #14b8a6;    /* teal-500 */
+  --rp-c-brand-darker: #0d9488;  /* teal-600 */
+  --rp-c-brand-tint: rgba(45, 212, 191, 0.16);
+  --rp-c-brand-rgb: 45, 212, 191;
+}
+
+:where(html:not(.rp-dark)) {
+  --rp-home-hero-title-color: #0f766e;
+  --rp-home-hero-title-bg: #0f766e;
+  --rp-home-hero-button-bg: #0f766e;
+  --rp-home-background-bg: #fff;
+  --rp-home-feature-bg: #f9f9f9;
+}
+
+:where(html.rp-dark) {
+  --rp-home-hero-title-color: #2dd4bf;
+  --rp-home-hero-title-bg: #2dd4bf;
+  --rp-home-hero-button-bg: #115e59;
+  --rp-home-background-bg: #121212;
+  --rp-home-feature-bg: #1a1a1a;
+}
+
+/* Version switcher banner */
+.version-banner {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  background: #1a1a1a;
+  border-top: 1px solid #333;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+html:not(.rp-dark) .version-banner {
+  background: #f5f5f5;
+  border-top: 1px solid #ddd;
+}
+
+.version-banner a {
+  color: var(--rp-c-link);
+  text-decoration: none;
+}
+
+.version-banner a:hover {
+  text-decoration: underline;
+}
+
+.version-banner .separator {
+  color: #666;
+}
+
+.version-banner .label {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+/* CLI help output: keep the columns of clap's help aligned. */
+.cli-help {
+  white-space: pre;
+  overflow-x: auto;
+}
+
+/* Event codes table: severity in a narrow column. */
+.event-severity {
+  white-space: nowrap;
+}
+
+/* Long identifiers wrap instead of widening the page on a phone. */
+td code {
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  white-space: normal !important;
+}
+
+/* Small screens: the bar under the navigation shows "Menu" and "On this
+   page". Its reading-progress ring reads as a loading spinner, so it is
+   left out there. */
+.rp-sidebar-menu__right .rp-progress-circle {
+  display: none;
+}
+
+/* Small screens: narrower table cells, so short tables fit without
+   scrolling; wide tables still scroll inside their own box. */
+@media (max-width: 640px) {
+  .rp-doc .rp-table-scroll-container th,
+  .rp-doc .rp-table-scroll-container td {
+    min-width: 0;
+    padding: 0.6rem 0.75rem;
+  }
+}

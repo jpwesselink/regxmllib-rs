@@ -15,6 +15,7 @@ members = [
     "crates/regxml-dict",
     "crates/regxml",
     "crates/regxmllib-cli",
+    "xtask",
 ]
 resolver = "2"
 

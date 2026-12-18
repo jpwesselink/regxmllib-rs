@@ -1,0 +1,38 @@
+---
+title: Event codes
+description: Every event code of the regxml crate, with its severity and the builder that raises it.
+---
+
+import { EventCodeCounts, EventCodeTable, SeverityTable } from '../components/EventCodeTable';
+
+# Event codes
+
+The conversion reports what it runs into as events. The codes and their
+severities are those of Java regxmllib's `FragmentBuilder` and
+`MXFFragmentBuilder`. This page is generated from
+`crates/regxml/src/event.rs` when the site is built: <EventCodeCounts />.
+How to see and handle them: [Read the events](/how-to/events).
+
+## Severities
+
+<SeverityTable
+  cli={{
+    Info: 'Logged at INFO; the conversion goes on.',
+    Warn: 'Logged at WARN; the conversion goes on.',
+    Error: 'Logged at ERROR; the conversion goes on.',
+    Fatal: 'Logged at ERROR; the conversion stops and the command fails.',
+  }}
+/>
+
+## Codes
+
+"Raised by" names the builder that reports the code. A code that is not
+raised is declared for parity with Java but not reported by regxmllib-rs:
+the fatal codes for a missing partition pack, primer pack or root object
+are errors returned by `MxfFragmentBuilder` instead (see
+[Errors that are not events](/how-to/events#errors-that-are-not-events)).
+
+<EventCodeTable />
+
+In Rust the codes are the variants of `regxml::EventCode`, and
+`EventCode::severity()` gives the severity.
