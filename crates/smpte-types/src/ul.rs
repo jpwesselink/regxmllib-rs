@@ -67,6 +67,58 @@ impl Ul {
     pub fn is_group_key(&self) -> bool {
         self.0[4] == 0x02
     }
+
+    /// Parse from the dotted form of SMPTE documents,
+    /// `06.0E.2B.34.01.04.01.01.03.01.06.00.00.00.00.00` (Java `UL.fromDotValue`).
+    pub fn from_dot_value(s: &str) -> Result<Self, UlParseError> {
+        let parts: Vec<&str> = s.split('.').collect();
+        if parts.len() != 16 {
+            return Err(UlParseError::WrongLength(parts.len()));
+        }
+        let mut bytes = [0u8; 16];
+        for (i, p) in parts.iter().enumerate() {
+            if p.len() != 2 {
+                return Err(UlParseError::InvalidHex(i));
+            }
+            bytes[i] = u8::from_str_radix(p, 16).map_err(|_| UlParseError::InvalidHex(i))?;
+        }
+        Ok(Ul(bytes))
+    }
+
+    /// The version byte (byte 8, 1-based).
+    pub fn version(&self) -> u8 {
+        self.0[7]
+    }
+
+    /// The registry designator (byte 6, 1-based): for a group, how it is
+    /// coded (ST 336 Table 5).
+    pub fn registry_designator(&self) -> u8 {
+        self.0[5]
+    }
+
+    /// A local set key: a group whose registry designator ends in 011b
+    /// (ST 336 Table 5; Java `UL.isLocalSet`).
+    pub fn is_local_set(&self) -> bool {
+        self.is_group_key() && self.0[5] & 7 == 3
+    }
+
+    /// Byte 9 (1-based), the item designator's class: 13 (organizationally
+    /// registered for public use), 14 (private use) or 15 (experimental).
+    fn class(&self) -> u8 {
+        self.0[8]
+    }
+
+    pub fn is_class13(&self) -> bool {
+        self.class() == 13
+    }
+
+    pub fn is_class14(&self) -> bool {
+        self.class() == 14
+    }
+
+    pub fn is_class15(&self) -> bool {
+        self.class() == 15
+    }
 }
 
 fn hex_nibble(b: u8) -> Result<u8, ()> {
@@ -135,5 +187,18 @@ mod tests {
         let mut other = FILL_V2;
         other[8] = 0x0D;
         assert!(!v2.equals_ignore_version(&Ul::from_bytes(other)));
+    }
+
+    #[test]
+    fn reads_the_dotted_form() {
+        let ul = Ul::from_dot_value("06.0E.2B.34.02.53.01.01.0D.01.01.01.01.01.2F.00").unwrap();
+        assert_eq!(
+            ul,
+            Ul::from_urn("urn:smpte:ul:060e2b34.02530101.0d010101.01012f00").unwrap()
+        );
+        assert!(ul.is_local_set() && ul.is_class13() && !ul.is_class15());
+        assert_eq!((ul.version(), ul.registry_designator()), (1, 0x53));
+        assert!(Ul::from_dot_value("06.0E.2B").is_err());
+        assert!(Ul::from_dot_value("06.0E.2B.34.02.53.01.01.0D.01.01.01.01.01.2F.0G").is_err());
     }
 }

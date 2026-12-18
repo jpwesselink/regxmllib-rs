@@ -22,6 +22,13 @@ impl Uuid {
     pub fn as_inner(&self) -> &uuid::Uuid {
         &self.0
     }
+
+    /// Parse from `urn:uuid:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` (Java
+    /// `UUID.fromURN`).
+    pub fn from_urn(s: &str) -> Option<Self> {
+        let inner = s.strip_prefix("urn:uuid:")?;
+        uuid::Uuid::try_parse(inner).ok().map(Uuid)
+    }
 }
 
 impl std::fmt::Display for Uuid {
