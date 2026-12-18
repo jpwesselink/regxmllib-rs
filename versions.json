@@ -13,11 +13,6 @@
     "label": "beta (main)",
     "path": "/beta/"
   },
-  "prs": [
-    {
-      "label": "#30 docs/readme-link",
-      "path": "/pr-30/"
-    }
-  ],
+  "prs": [],
   "latest": "/v0.3.2/"
 }
