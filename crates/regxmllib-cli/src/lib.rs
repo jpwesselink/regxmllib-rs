@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use regxml::{
     AuidNamer, MxfFragmentBuilder, MxfFragmentOptions, PartitionTarget, RootMode, XmlSchemaBuilder,
 };
-use regxml_dict::{importer::import_registers, LabelsRegister, MetaDictionary};
+use regxml_dict::{
+    importer::import_registers, meta_dictionary::is_metadictionary, ClassDefinition, Definition,
+    DefinitionResolver, LabelsRegister, MetaDictionary, MetaDictionaryCollection,
+};
 use smpte_types::Auid;
 
 // ── Embedded SMPTE registers ──────────────────────────────────────────────────
@@ -25,6 +28,74 @@ struct LabelsNamer(LabelsRegister);
 impl AuidNamer for LabelsNamer {
     fn name_of(&self, id: &Auid) -> Option<&str> {
         self.0.get(id)
+    }
+}
+
+// ── Dictionaries ──────────────────────────────────────────────────────────────
+
+/// The definitions given with `-d`: SMPTE registers (Elements, Groups,
+/// Types), or metadictionaries as Java regxmllib's `XMLRegistersToDict`
+/// writes them, so that a Java `RegXMLDump -d dicts/` works unchanged.
+enum Dictionaries {
+    Registers(MetaDictionary),
+    Metadictionaries(MetaDictionaryCollection),
+}
+
+impl Dictionaries {
+    fn load(paths: &[PathBuf], xml: &[Vec<u8>]) -> Result<Self> {
+        let metadicts: Vec<bool> = xml.iter().map(|x| is_metadictionary(x)).collect();
+        if metadicts.iter().all(|m| *m) {
+            let mut coll = MetaDictionaryCollection::new();
+            for (path, bytes) in paths.iter().zip(xml) {
+                let dict = MetaDictionary::from_xml(bytes)
+                    .with_context(|| format!("reading metadictionary {path:?}"))?;
+                coll.add(dict)
+                    .with_context(|| format!("adding metadictionary {path:?}"))?;
+            }
+            tracing::debug!(files = paths.len(), "metadictionaries loaded");
+            Ok(Dictionaries::Metadictionaries(coll))
+        } else if metadicts.iter().any(|m| *m) {
+            let names = |want: bool| {
+                paths
+                    .iter()
+                    .zip(&metadicts)
+                    .filter(|(_, m)| **m == want)
+                    .map(|(p, _)| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            bail!(
+                "-d mixes metadictionaries ({}) and SMPTE registers ({}); give one kind",
+                names(true),
+                names(false)
+            )
+        } else {
+            let slices: Vec<&[u8]> = xml.iter().map(Vec::as_slice).collect();
+            let dict = import_registers(&slices).context("importing SMPTE register XMLs")?;
+            tracing::debug!(defs = dict.definition_count(), "registers loaded");
+            Ok(Dictionaries::Registers(dict))
+        }
+    }
+}
+
+impl DefinitionResolver for Dictionaries {
+    fn get_definition(&self, id: &Auid) -> Option<&Definition> {
+        match self {
+            Dictionaries::Registers(d) => d.get_definition(id),
+            Dictionaries::Metadictionaries(d) => d.get_definition(id),
+        }
+    }
+    fn get_subclasses_of(&self, class: &ClassDefinition) -> Vec<Auid> {
+        match self {
+            Dictionaries::Registers(d) => d.get_subclasses_of(class),
+            Dictionaries::Metadictionaries(d) => d.get_subclasses_of(class),
+        }
+    }
+    fn get_members_of(&self, class: &ClassDefinition) -> Vec<Auid> {
+        match self {
+            Dictionaries::Registers(d) => d.get_members_of(class),
+            Dictionaries::Metadictionaries(d) => d.get_members_of(class),
+        }
     }
 }
 
@@ -74,19 +145,18 @@ pub fn run_regxml_dump(
     // Load dictionary: use embedded SMPTE registers if no -d provided.
     let dict = if dict_paths.is_empty() {
         tracing::debug!("using embedded SMPTE registers");
-        import_registers(&[EMBEDDED_ELEMENTS, EMBEDDED_GROUPS, EMBEDDED_TYPES])
-            .context("loading embedded SMPTE registers")?
+        Dictionaries::Registers(
+            import_registers(&[EMBEDDED_ELEMENTS, EMBEDDED_GROUPS, EMBEDDED_TYPES])
+                .context("loading embedded SMPTE registers")?,
+        )
     } else {
         let paths = expand_dict_paths(dict_paths)?;
         let xml_bytes: Vec<Vec<u8>> = paths
             .iter()
             .map(|path| std::fs::read(path).with_context(|| format!("reading {path:?}")))
             .collect::<Result<_>>()?;
-        let slices: Vec<&[u8]> = xml_bytes.iter().map(|bytes| bytes.as_slice()).collect();
-        import_registers(&slices).context("importing SMPTE register XMLs")?
+        Dictionaries::load(&paths, &xml_bytes)?
     };
-
-    tracing::debug!(defs = dict.definition_count(), "dictionary loaded");
 
     // Load labels: use embedded Labels.xml if no -l provided.
     let auid_namer: Option<Box<dyn AuidNamer>> = if label_paths.is_empty() {

@@ -49,8 +49,8 @@ enum Command {
         name = "RegXMLDump",
         visible_aliases = ["regxml-dump", "regxml_dump", "dump"],
         about = "Export MXF header metadata as RegXML (SMPTE ST 2001-1)",
-        group(ArgGroup::new("mode").required(true).args(["all", "ed"])),
-        group(ArgGroup::new("partition").required(true).args(["header", "footer", "auto"]))
+        group(ArgGroup::new("mode").args(["all", "ed"])),
+        group(ArgGroup::new("partition").args(["header", "footer", "auto"]))
     )]
     RegxmlDump {
         /// Dictionary directory or register XML files (default: embedded SMPTE registers)
@@ -69,7 +69,7 @@ enum Command {
         #[arg(short = 'o', long, value_name = "FILE")]
         output: Option<PathBuf>,
 
-        /// Use the header partition
+        /// Use the header partition (default, as in Java RegXMLDump)
         #[arg(long = "header", conflicts_with_all = ["footer", "auto"])]
         header: bool,
 
@@ -81,7 +81,8 @@ enum Command {
         #[arg(long = "auto", conflicts_with_all = ["header", "footer"])]
         auto: bool,
 
-        /// Dump all header metadata (full Preface tree)
+        /// Dump all header metadata, the full Preface tree (default, as in
+        /// Java RegXMLDump)
         #[arg(long = "all", conflicts_with = "ed")]
         all: bool,
 
@@ -148,18 +149,18 @@ fn main() -> Result<()> {
             labels,
             input,
             output,
-            header,
+            header: _,
             footer,
-            auto: _,
+            auto,
             all: _,
             ed,
         } => {
             let partition = if footer {
                 PartitionTarget::Footer
-            } else if header {
-                PartitionTarget::Header
-            } else {
+            } else if auto {
                 PartitionTarget::Auto
+            } else {
+                PartitionTarget::Header
             };
             let root_mode = if ed {
                 RootMode::EssenceDescriptor

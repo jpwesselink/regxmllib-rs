@@ -4,7 +4,7 @@ use quick_xml::{
     events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event},
     Writer,
 };
-use smpte_types::Auid;
+use smpte_types::{Auid, Ul};
 
 use crate::{
     definition::{
@@ -19,6 +19,37 @@ use crate::{
 };
 
 const NS: &str = "http://www.smpte-ra.org/schemas/2001-1b/2013/metadict";
+
+/// Whether `xml` is a metadictionary (an `Extension` document of ST 2001-1
+/// Annex A, as Java regxmllib's `XMLRegistersToDict` writes) rather than a
+/// SMPTE register.
+pub fn is_metadictionary(xml: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(xml) else {
+        return false;
+    };
+    roxmltree::Document::parse(text).is_ok_and(|doc| {
+        let root = doc.root_element().tag_name();
+        root.name() == "Extension" && root.namespace() == Some(NS)
+    })
+}
+
+/// The key a definition is found under, as in Java regxmllib's
+/// MetaDictionary: a UL with its version byte (byte 8) zero and, for a
+/// group (class) key, byte 6 at 7Fh, so that keys of other versions and
+/// set codings find it.
+fn normalized(id: &Auid) -> Auid {
+    match id {
+        Auid::Ul(ul) => {
+            let mut b = *ul.as_bytes();
+            b[7] = 0;
+            if b[4] == 0x02 {
+                b[5] = 0x7F;
+            }
+            Auid::Ul(Ul::from_bytes(b))
+        }
+        other => *other,
+    }
+}
 
 // ── MetaDictionary ──────────────────────────────────────────────────────────
 
@@ -60,7 +91,14 @@ impl MetaDictionary {
             .find(|n| n.tag_name().name() == "MetaDefinitions")
         {
             for node in meta_defs.children().filter(|n| n.is_element()) {
-                if let Some(def) = parse_meta_definition(&node)
+                if node.tag_name().name() == "PropertyAliasDefinition" {
+                    let ctx = "PropertyAliasDefinition";
+                    let id = required_auid(&node, "Identification", ctx)?;
+                    let member_of = required_auid(&node, "MemberOf", ctx)?;
+                    dict.add_alias(&id, &member_of);
+                    continue;
+                }
+                if let Some(def) = parse_meta_definition(&node, &dict.scheme_uri)
                     .map_err(|e| DictError::Xml(format!("in <{}>: {e}", node.tag_name().name())))?
                 {
                     dict.add(def)?;
@@ -73,17 +111,20 @@ impl MetaDictionary {
     // ── add ──────────────────────────────────────────────────────────────────
 
     pub fn add(&mut self, def: Definition) -> Result<(), DictError> {
-        let id = *def.identification();
+        let id = normalized(def.identification());
         let sym = def.symbol().to_owned();
 
         // Build reverse-lookup indexes before inserting
         match &def {
             Definition::Property(p) => {
-                self.members_of.entry(p.member_of).or_default().push(id);
+                self.add_member(id, &p.member_of);
             }
             Definition::Class(c) => {
                 if let Some(parent) = c.parent_class {
-                    self.subclasses_of.entry(parent).or_default().push(id);
+                    self.subclasses_of
+                        .entry(normalized(&parent))
+                        .or_default()
+                        .push(id);
                 }
             }
             Definition::Type(_) => {}
@@ -92,6 +133,21 @@ impl MetaDictionary {
         self.definitions_by_symbol.insert(sym, id);
         self.definitions_by_auid.insert(id, def);
         Ok(())
+    }
+
+    /// Make property `id` a member of class `class` (once).
+    fn add_member(&mut self, id: Auid, class: &Auid) {
+        let members = self.members_of.entry(normalized(class)).or_default();
+        if !members.contains(&id) {
+            members.push(id);
+        }
+    }
+
+    /// A PropertyAliasDefinition: property `id`, defined elsewhere, is also
+    /// a member of class `member_of` (Java regxmllib indexes it so, without
+    /// a definition of its own).
+    pub fn add_alias(&mut self, id: &Auid, member_of: &Auid) {
+        self.add_member(normalized(id), member_of);
     }
 
     // ── accessors ─────────────────────────────────────────────────────────────
@@ -145,17 +201,17 @@ impl MetaDictionary {
 
 impl DefinitionResolver for MetaDictionary {
     fn get_definition(&self, id: &Auid) -> Option<&Definition> {
-        self.definitions_by_auid.get(id)
+        self.definitions_by_auid.get(&normalized(id))
     }
     fn get_subclasses_of(&self, class: &ClassDefinition) -> Vec<Auid> {
         self.subclasses_of
-            .get(&class.identification)
+            .get(&normalized(&class.identification))
             .cloned()
             .unwrap_or_default()
     }
     fn get_members_of(&self, class: &ClassDefinition) -> Vec<Auid> {
         self.members_of
-            .get(&class.identification)
+            .get(&normalized(&class.identification))
             .cloned()
             .unwrap_or_default()
     }
@@ -201,10 +257,11 @@ impl MetaDictionaryCollection {
 
 impl DefinitionResolver for MetaDictionaryCollection {
     fn get_definition(&self, id: &Auid) -> Option<&Definition> {
+        let id = normalized(id);
         self.index
-            .get(id)
+            .get(&id)
             .and_then(|&i| self.dictionaries.get(i))
-            .and_then(|d| d.definitions_by_auid.get(id))
+            .and_then(|d| d.definitions_by_auid.get(&id))
     }
     fn get_subclasses_of(&self, class: &ClassDefinition) -> Vec<Auid> {
         self.dictionaries
@@ -263,7 +320,12 @@ fn parse_bool(s: &str) -> bool {
 
 // ── Per-element-name parsers ─────────────────────────────────────────────────
 
-fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Definition>, DictError> {
+/// The definition `node` describes, in namespace `ns` (the SchemeURI of
+/// its metadictionary).
+fn parse_meta_definition(
+    node: &roxmltree::Node<'_, '_>,
+    ns: &str,
+) -> Result<Option<Definition>, DictError> {
     let tag = node.tag_name().name();
     let id_str = match child_text(node, "Identification") {
         Some(s) => s,
@@ -285,7 +347,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             Ok(Some(Definition::Class(ClassDefinition {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
                 parent_class,
                 is_concrete,
             })))
@@ -309,7 +371,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             Ok(Some(Definition::Property(PropertyDefinition {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
                 member_of,
                 property_type: prop_type,
                 is_optional,
@@ -330,7 +392,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 IntegerTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     size,
                     is_signed,
                 },
@@ -343,7 +405,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 RenameTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     renamed_type: renamed,
                 },
             ))))
@@ -355,7 +417,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 RecordTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     members,
                 },
             ))))
@@ -368,7 +430,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 EnumerationTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     element_type,
                     elements,
                 },
@@ -381,7 +443,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 TypeDefinition::ExtendibleEnumeration(ExtEnumTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     elements,
                 }),
             )))
@@ -396,7 +458,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 FixedArrayTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     element_type,
                     element_count,
                 },
@@ -409,7 +471,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 VariableArrayTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     element_type,
                 },
             ))))
@@ -420,7 +482,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             Ok(Some(Definition::Type(TypeDefinition::Set(SetTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
                 element_type,
             }))))
         }
@@ -431,7 +493,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 StringTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     element_type,
                 },
             ))))
@@ -441,7 +503,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             CharacterTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
             },
         )))),
 
@@ -449,7 +511,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             StreamTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
             },
         )))),
 
@@ -457,7 +519,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             IndirectTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
             },
         )))),
 
@@ -465,7 +527,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             OpaqueTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
             },
         )))),
 
@@ -475,7 +537,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 StrongReferenceTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     referenced_type: referenced,
                 },
             ))))
@@ -488,7 +550,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 WeakReferenceTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     referenced_type: referenced,
                     target_set,
                 },
@@ -504,7 +566,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
                 FloatTypeDef {
                     identification: ident,
                     symbol,
-                    namespace: String::new(),
+                    namespace: ns.to_owned(),
                     size,
                 },
             ))))
@@ -514,7 +576,7 @@ fn parse_meta_definition(node: &roxmltree::Node<'_, '_>) -> Result<Option<Defini
             TypeDefinition::LensSerialFloat(LensSerialFloatTypeDef {
                 identification: ident,
                 symbol,
-                namespace: String::new(),
+                namespace: ns.to_owned(),
             }),
         ))),
 
