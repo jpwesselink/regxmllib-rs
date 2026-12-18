@@ -483,8 +483,14 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             }
         }
         // No reg:type attribute — not emitted per ST 2001-1 Java reference.
-        // Special case: PrimaryPackage — handled via strong reference rule below.
-        let _ = prim_ul;
+        // PrimaryPackage holds the InstanceUID of the package; its value is the
+        // package's PackageID, which the WeakReference rule finds. A package
+        // that is not there leaves the element empty with a comment (Java
+        // FragmentBuilder applyRule4).
+        let missing_package = (ul_zero_version(pd.identification) == ul_zero_version(prim_ul)
+            && data.len() == 16)
+            .then(|| Auid::from_bytes(data.try_into().expect("16 bytes")))
+            .filter(|uid| !self.sets.contains_key(uid));
 
         writer
             .write_event(Event::Start(start))
@@ -520,6 +526,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                      assume a big-endian byte order going forward.",
                 )?;
             }
+        } else if let Some(uid) = missing_package {
+            self.report(
+                writer,
+                EventCode::MissingPrimaryPackage,
+                &format!("Property {}", pd.symbol),
+                &format!(
+                    "Target Primary Package with Instance UID {} not found",
+                    instance_uid_text(uid)
+                ),
+            )?;
         } else {
             self.apply_rule5(&type_def, data, writer, visited)?;
         }
@@ -1339,12 +1355,33 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             return self.report(writer, EventCode::UnknownType, "Indirect", &reason);
         };
 
-        // For string types with little-endian byte order, decode as UTF-16LE.
+        // A little-endian value is read in that byte order (Java reads it
+        // through a little-endian stream): UTF-16 strings as UTF-16LE, a
+        // number (integer, enumeration, float) with its bytes reversed.
         if little_endian {
             let base = find_base_definition(self.resolver, &type_def);
-            if matches!(base, TypeDefinition::String(_)) {
-                let text = read_characters_utf16le(value, true);
-                return write_text(writer, &text);
+            match &base {
+                TypeDefinition::String(_) => {
+                    let text = read_characters_utf16le(value, true);
+                    return write_text(writer, &text);
+                }
+                TypeDefinition::Integer(_) | TypeDefinition::Float(_) => {
+                    let swapped: Vec<u8> = value.iter().rev().copied().collect();
+                    return self.apply_rule5(&type_def, &swapped, writer, visited);
+                }
+                TypeDefinition::Enumeration(e) => {
+                    let size = match self.resolver.get_definition(&e.element_type) {
+                        Some(Definition::Type(t)) => match find_base_definition(self.resolver, t) {
+                            TypeDefinition::Integer(i) => usize::from(i.size),
+                            _ => value.len(),
+                        },
+                        _ => value.len(),
+                    };
+                    let mut swapped: Vec<u8> = value[..size.min(value.len())].to_vec();
+                    swapped.reverse();
+                    return self.apply_rule5(&type_def, &swapped, writer, visited);
+                }
+                _ => {}
             }
         }
 
@@ -1968,11 +2005,13 @@ mod value_tests {
 
     const UINT8: (u8, u8) = (1, 1);
     const INT8: (u8, u8) = (1, 2);
+    const UINT32: (u8, u8) = (3, 1);
 
     fn types() -> Types {
         Types(HashMap::from([
             int(ul(UINT8.0, UINT8.1), 1, false),
             int(ul(INT8.0, INT8.1), 1, true),
+            int(ul(UINT32.0, UINT32.1), 4, false),
         ]))
     }
 
@@ -2109,6 +2148,29 @@ mod value_tests {
             "{xml}"
         );
         assert_eq!(codes, [EventCode::UnknownType]);
+    }
+
+    /// The bytes of an Indirect value's type in little-endian order: the
+    /// inverse of the swap `indirect_parts` undoes.
+    fn le_type(t: Auid) -> [u8; 16] {
+        let t = *t.as_ul().unwrap().as_bytes();
+        let mut b = [0u8; 16];
+        b[8..].copy_from_slice(&t[..8]);
+        b[..4].copy_from_slice(&[t[11], t[10], t[9], t[8]]);
+        b[4..6].copy_from_slice(&[t[13], t[12]]);
+        b[6..8].copy_from_slice(&[t[15], t[14]]);
+        b
+    }
+
+    /// A little-endian Indirect number is read in that byte order.
+    #[test]
+    fn a_little_endian_indirect_number_is_read_little_endian() {
+        let mut data = vec![0x4C];
+        data.extend(le_type(ul(UINT32.0, UINT32.1)));
+        data.extend(7u32.to_le_bytes());
+        let (xml, codes) =
+            with_events(|b, w| b.rule5_indirect(&data, w, &mut HashSet::new()).unwrap());
+        assert_eq!((xml.as_str(), codes.len()), ("7", 0));
     }
 
     /// Invalid UTF-8 is replaced by U+FFFD, as Java's InputStreamReader does.
