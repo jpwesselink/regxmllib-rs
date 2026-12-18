@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/jpwesselink/regxmllib-rs/compare/regxml-dict-v0.3.0...regxml-dict-v0.3.1) - 2026-12-18
+
+### Other
+
+- Document the public API of every crate
+
 ## [0.3.0](https://github.com/jpwesselink/regxmllib-rs/compare/regxml-dict-v0.2.3...regxml-dict-v0.3.0) - 2026-12-18
 
 ### Other
