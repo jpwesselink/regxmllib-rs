@@ -1,0 +1,19 @@
+{
+  "name": "regxmllib-rs-docs",
+  "private": true,
+  "scripts": {
+    "generate": "cargo xtask generate-docs",
+    "predev": "npm run generate",
+    "dev": "rspress dev",
+    "prebuild": "npm run generate",
+    "build": "rspress build",
+    "preview": "rspress preview"
+  },
+  "devDependencies": {
+    "@rspress/core": "^2.0.5",
+    "@tailwindcss/postcss": "^4.2.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.2.2"
+  }
+}

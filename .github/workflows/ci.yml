@@ -90,3 +90,47 @@ jobs:
         run: |
           for dir in npm/regxmllib-rs*/; do cp LICENSE THIRD-PARTY-NOTICES "$dir"; done
           cd npm && node ./scripts/check-packages.ts
+
+  docs:
+    name: Docs site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-docs-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      # The event codes and CLI help are generated from the code, not
+      # committed: `npm run build` generates them (cargo xtask generate-docs)
+      # and builds the site, which fails on a dead link or a page that does
+      # not compile. `cargo test -p xtask` checks the anchors of the links,
+      # and that the generated pages cover every event code and subcommand.
+      - name: Generate docs data and build the docs
+        working-directory: docs
+        run: |
+          npm ci
+          npm run build
+
+      - name: Docs tests (event codes, CLI help, links)
+        run: cargo test -p xtask

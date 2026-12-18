@@ -1,0 +1,97 @@
+/* ── Homepage layout ── */
+.homepage {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 3rem 48px 4rem;
+  --hp-card-bg: #202127;
+  --hp-code-bg: #161618;
+  --hp-text: #dfdfd6;
+  --hp-text-muted: #a8a8ae;
+  --hp-accent: var(--rp-c-brand);
+}
+
+html:not(.rp-dark) .homepage {
+  --hp-card-bg: #f5f5f5;
+  --hp-code-bg: #eee;
+  --hp-text: #1a1a1a;
+  --hp-text-muted: #555;
+}
+
+@media (max-width: 640px) {
+  .homepage { padding: 2rem 16px 3rem; }
+}
+
+.homepage .section { padding-bottom: 2rem; }
+
+/* ── Hero ── */
+.homepage .hero-section {
+  padding-bottom: 2rem;
+  max-width: 680px;
+}
+.homepage .hero-title {
+  font-size: 56px;
+  font-weight: 800;
+  color: var(--hp-accent);
+  margin: 0 0 16px;
+  line-height: 1;
+}
+.homepage .hero-desc {
+  font-size: 19px;
+  line-height: 30px;
+  color: var(--hp-text-muted);
+  margin: 0;
+}
+.homepage .hero-desc a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.homepage .hero-desc a:hover { color: var(--hp-accent); }
+@media (max-width: 640px) {
+  .homepage .hero-title { font-size: 40px; }
+  .homepage .hero-desc { font-size: 17px; line-height: 27px; }
+}
+
+/* ── Command ── */
+.homepage .hp-code {
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--hp-code-bg);
+  color: var(--hp-text);
+  font-family: var(--rp-font-family-mono);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+.homepage .hp-prompt { color: var(--hp-text-muted); user-select: none; }
+
+/* ── Section links ── */
+.homepage .card-grid { display: grid; gap: 0.5rem; }
+.homepage .card-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 960px) {
+  .homepage .card-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .homepage .card-grid.four { grid-template-columns: minmax(0, 1fr); }
+}
+
+.homepage .feat-card {
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--hp-card-bg);
+  border: 1px solid var(--hp-card-bg);
+  transition: border-color 0.25s;
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+.homepage .feat-card:hover { border-color: var(--hp-accent); }
+.homepage .feat-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  color: var(--hp-text);
+}
+.homepage .feat-card p {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+  color: var(--hp-text-muted);
+}
