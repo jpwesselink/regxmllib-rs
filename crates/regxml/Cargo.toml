@@ -14,10 +14,10 @@ categories   = ["encoding", "multimedia"]
 exclude      = ["tests/"]
 
 [dependencies]
-smpte-types = { path = "../smpte-types", version = "0.3.1" }
-smpte-klv   = { path = "../smpte-klv", version = "0.3.1" }
-smpte-mxf   = { path = "../smpte-mxf", version = "0.3.1" }
-regxml-dict = { path = "../regxml-dict", version = "0.3.1" }
+smpte-types = { path = "../smpte-types", version = "0.3.2" }
+smpte-klv   = { path = "../smpte-klv", version = "0.3.2" }
+smpte-mxf   = { path = "../smpte-mxf", version = "0.3.2" }
+regxml-dict = { path = "../regxml-dict", version = "0.3.2" }
 thiserror   = { workspace = true }
 quick-xml   = { workspace = true }
 encoding_rs = { workspace = true }
