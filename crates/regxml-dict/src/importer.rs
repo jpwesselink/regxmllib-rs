@@ -6,7 +6,9 @@
 //! Register namespaces:
 //! - TypesRegister:    `http://www.smpte-ra.org/schemas/2003/2012`
 //! - ElementsRegister: `http://www.smpte-ra.org/schemas/335/2012`
-//! - GroupsRegister:   `http://www.smpte-ra.org/ns/395/2016`
+//! - GroupsRegister:   `http://www.smpte-ra.org/ns/395/2016` (LocalTag in hex),
+//!   or the older `http://www.smpte-ra.org/schemas/395/2014` (LocalTag in
+//!   decimal)
 //! - LabelsRegister:   `http://www.smpte-ra.org/schemas/400/2012`
 
 use std::collections::HashMap;
@@ -21,7 +23,7 @@ use crate::{
         RenameTypeDef, SetTypeDef, StreamTypeDef, StringTypeDef, StrongReferenceTypeDef,
         TypeDefinition, VariableArrayTypeDef, WeakReferenceTypeDef,
     },
-    DictError, MetaDictionary,
+    DefinitionResolver, DictError, MetaDictionary,
 };
 
 // ─── Public API ──────────────────────────────────────────────────────────────
@@ -444,11 +446,20 @@ fn parse_enum_facets(
 
 // ─── GroupsRegister ──────────────────────────────────────────────────────────
 
+/// The Groups register of SMPTE ST 395:2014, whose LocalTag is decimal
+/// (Java regxmllib's "catsup" model); the 2016 one writes it in hex.
+const GROUPS_2014_NS: &str = "http://www.smpte-ra.org/schemas/395/2014";
+
 fn parse_groups(
     doc: &roxmltree::Document<'_>,
     element_index: &HashMap<Auid, ElementEntry>,
     dict: &mut MetaDictionary,
 ) -> Result<(), DictError> {
+    let tag_radix = if doc.root_element().tag_name().namespace() == Some(GROUPS_2014_NS) {
+        10
+    } else {
+        16
+    };
     for entry in leaf_entries(doc) {
         let ul_str = match child_text(&entry, "UL") {
             Some(s) => s,
@@ -458,6 +469,19 @@ fn parse_groups(
             Ok(a) => a,
             Err(_) => continue,
         };
+        // As Java regxmllib's RegisterImporter: a class is a group with a
+        // local set coding (KLVSyntax 53h), and not of class 15
+        // (experimental, byte 9 of the UL 0Fh).
+        let class15 = ident.as_ul().is_some_and(|u| u.as_bytes()[8] == 0x0F);
+        let local_set = entry
+            .children()
+            .filter(|n| n.tag_name().name() == "KLVSyntax")
+            .filter_map(|n| n.text())
+            .flat_map(str::split_whitespace)
+            .any(|b| b.eq_ignore_ascii_case("53"));
+        if class15 || !local_set {
+            continue;
+        }
         let symbol = match child_text(&entry, "Symbol") {
             Some(s) => s,
             None => continue,
@@ -483,9 +507,17 @@ fn parse_groups(
                 .children()
                 .filter(|n| n.tag_name().name() == "Record")
             {
-                if let Some(prop_def) = parse_property_from_record(&record, &ident, element_index)?
+                if let Some(prop_def) =
+                    parse_property_from_record(&record, &ident, element_index, tag_radix)?
                 {
-                    dict.add(Definition::Property(prop_def))?;
+                    // A property of more than one group (BodySID, …) keeps
+                    // its first definition and is a member of each (Java
+                    // regxmllib makes it a PropertyAliasDefinition).
+                    if dict.get_definition(&prop_def.identification).is_some() {
+                        dict.add_alias(&prop_def.identification, &ident);
+                    } else {
+                        dict.add(Definition::Property(prop_def))?;
+                    }
                 }
             }
         }
@@ -501,6 +533,7 @@ fn parse_property_from_record(
     record: &roxmltree::Node<'_, '_>,
     member_of: &Auid,
     element_index: &HashMap<Auid, ElementEntry>,
+    tag_radix: u32,
 ) -> Result<Option<PropertyDefinition>, DictError> {
     let prop_ul_str = match child_text(record, "UL") {
         Some(s) => s,
@@ -527,7 +560,7 @@ fn parse_property_from_record(
         .unwrap_or(false);
     let local_id: u16 = child_text(record, "LocalTag")
         .as_deref()
-        .and_then(|s| u16::from_str_radix(s.trim(), 16).ok())
+        .and_then(|s| u16::from_str_radix(s.trim(), tag_radix).ok())
         .unwrap_or(0);
 
     Ok(Some(PropertyDefinition {
@@ -546,4 +579,118 @@ fn parse_property_from_record(
 
 fn parse_bool(s: &str) -> bool {
     matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROP: &str = "urn:smpte:ul:060e2b34.01010101.01011502.00000000";
+    const TYPE: &str = "urn:smpte:ul:060e2b34.01040101.01030300.00000000";
+
+    fn elements() -> String {
+        format!(
+            r#"<ElementsRegister xmlns="http://www.smpte-ra.org/schemas/335/2012"><Entries>
+            <Entry><UL>{PROP}</UL><Symbol>InstanceID</Symbol><Kind>LEAF</Kind>
+            <NamespaceName>http://www.smpte-ra.org/reg/335/2012</NamespaceName>
+            <Type>{TYPE}</Type></Entry></Entries></ElementsRegister>"#
+        )
+    }
+
+    fn group(ul: &str, symbol: &str, syntax: &str, tag: &str) -> String {
+        format!(
+            r#"<Entry><UL>{ul}</UL><Symbol>{symbol}</Symbol><Kind>LEAF</Kind>
+            <KLVSyntax>{syntax}</KLVSyntax><Contents><Record><UL>{PROP}</UL>
+            <LocalTag>{tag}</LocalTag><IsUniqueID>false</IsUniqueID></Record></Contents></Entry>"#
+        )
+    }
+
+    fn import(ns: &str, groups: &[String]) -> MetaDictionary {
+        let groups = format!(
+            r#"<GroupsRegister xmlns="{ns}"><Entries>{}</Entries></GroupsRegister>"#,
+            groups.concat()
+        );
+        import_registers(&[elements().as_bytes(), groups.as_bytes()]).unwrap()
+    }
+
+    fn class(n: u8) -> String {
+        format!("urn:smpte:ul:060e2b34.027f0101.0d010101.0101{n:02x}00")
+    }
+
+    fn local_tag(d: &MetaDictionary) -> u16 {
+        match d.get_definition(&Auid::from_urn(PROP).unwrap()) {
+            Some(Definition::Property(p)) => p.local_identification,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The 2014 Groups register writes LocalTag in decimal, the 2016 one in
+    /// hex (Java regxmllib's catsup and brown_sauce models).
+    #[test]
+    fn local_tags_are_read_in_the_registers_radix() {
+        let old = import(GROUPS_2014_NS, &[group(&class(1), "A", "53", "15370")]);
+        assert_eq!(local_tag(&old), 0x3C0A);
+        let new = import(
+            "http://www.smpte-ra.org/ns/395/2016",
+            &[group(&class(1), "A", "06 53", "3c0a")],
+        );
+        assert_eq!(local_tag(&new), 0x3C0A);
+    }
+
+    /// Only groups with a local set coding are classes, and not those of
+    /// class 15 (Java regxmllib's RegisterImporter).
+    #[test]
+    fn only_local_set_groups_outside_class_15_are_classes() {
+        let class15 = "urn:smpte:ul:060e2b34.027f0101.0f010101.01010100";
+        let d = import(
+            "http://www.smpte-ra.org/ns/395/2016",
+            &[
+                group(&class(1), "LocalSet", "53 13", "3c0a"),
+                group(&class(2), "Pack", "05", "3c0a"),
+                group(class15, "Experimental", "53", "3c0a"),
+            ],
+        );
+        let is_class = |ul: &str| {
+            matches!(
+                d.get_definition(&Auid::from_urn(ul).unwrap()),
+                Some(Definition::Class(_))
+            )
+        };
+        assert!(is_class(&class(1)));
+        assert!(!is_class(&class(2)));
+        assert!(!is_class(class15));
+    }
+
+    /// A property in two groups keeps its first definition and is a member
+    /// of both.
+    #[test]
+    fn a_property_of_two_groups_is_a_member_of_both() {
+        let d = import(
+            "http://www.smpte-ra.org/ns/395/2016",
+            &[
+                group(&class(1), "First", "53", "3c0a"),
+                group(&class(2), "Second", "53", "3c0a"),
+            ],
+        );
+        let prop = Auid::from_urn(PROP).unwrap();
+        match d.get_definition(&prop) {
+            Some(Definition::Property(p)) => {
+                assert_eq!(p.member_of, Auid::from_urn(&class(1)).unwrap())
+            }
+            other => panic!("{other:?}"),
+        }
+        for n in [1, 2] {
+            let Some(Definition::Class(c)) = d.get_definition(&Auid::from_urn(&class(n)).unwrap())
+            else {
+                panic!("class {n}")
+            };
+            let members = d.get_members_of(c);
+            assert_eq!(members.len(), 1, "class {n}");
+            assert_eq!(
+                d.get_definition(&members[0]).map(|m| *m.identification()),
+                Some(prop),
+                "class {n}"
+            );
+        }
+    }
 }
