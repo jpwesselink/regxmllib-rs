@@ -76,12 +76,12 @@ regxmllib-rs RegXMLDump \
 ```
 
 Options:
-- `-d` — register XML directory or individual files (Elements.xml, Groups.xml, Types.xml); optional, defaults to the built-in registers
+- `-d` — a directory or files of SMPTE registers (Elements.xml, Groups.xml, Types.xml), or of metadictionaries as Java's `XMLRegistersToDict` writes them; optional, defaults to the built-in registers
 - `-l` — SMPTE Labels register XML; the name of each ExtendibleEnumeration value goes in a comment after its UL, as in the Java tool. Optional, defaults to the built-in Labels register
 - `-i` — input MXF file
 - `-o` — output file (default: stdout)
-- `-header` / `-footer` / `-auto` — partition selection (required)
-- `-all` / `-ed` — full Preface tree or EssenceDescriptor only (required)
+- `-header` / `-footer` / `-auto` — partition selection (default `-header`, as in Java)
+- `-all` / `-ed` — full Preface tree or EssenceDescriptor only (default `-all`, as in Java)
 
 ### XMLRegistersToDict — Convert SMPTE registers to metadictionary
 

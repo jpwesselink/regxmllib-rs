@@ -259,6 +259,11 @@ fn golden_video2() {
 
 // ── With the SMPTE labels ────────────────────────────────────────────────────
 
+/// A comment naming a label (any comment but the one of an unknown property).
+fn is_label(n: &Node) -> bool {
+    matches!(n, Node::Comment(c) if !c.starts_with("Unknown property"))
+}
+
 /// With the labels register loaded (as the CLI does by default), the
 /// output is the Java reference plus the name of each Extendible
 /// Enumeration value as a comment after it: the value stays the UL (Java
@@ -277,7 +282,6 @@ fn run_with_labels(mxf_name: &str) -> usize {
     let ours = nodes(&std::fs::read(&out).unwrap());
     let golden = nodes(&read_bytes(&format!("test-regxml/{mxf_name}.xml")));
 
-    let is_label = |n: &Node| matches!(n, Node::Comment(c) if !c.starts_with("Unknown property"));
     let labels = ours.iter().filter(|n| is_label(n)).count();
     for (i, n) in ours.iter().enumerate() {
         if is_label(n) {
@@ -311,4 +315,73 @@ fn labels_name_extendible_enumeration_values_in_comments() {
     ];
     let labels: usize = names.iter().map(|n| run_with_labels(n)).sum();
     assert!(labels > 0, "no Extendible Enumeration value named");
+}
+
+// ── With Java metadictionaries ───────────────────────────────────────────────
+
+/// `-d` with the metadictionaries the Java tool writes (`XMLRegistersToDict`)
+/// gives the Java reference output: the Java invocation
+/// `RegXMLDump -d regxml-dicts/ -i file.mxf` works unchanged. (The built-in
+/// labels add their comments, as without `-d`.)
+#[test]
+fn java_metadictionaries_give_the_reference_output() {
+    for name in [
+        "audio1",
+        "audio2",
+        "class14",
+        "escape-chars",
+        "indirect",
+        "utf8_embedded_text",
+        "video1",
+        "video2",
+    ] {
+        let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-dicts.xml"));
+        regxmllib_cli::run_regxml_dump(
+            &[resources().join("regxml-dicts")],
+            &[],
+            &resources().join(format!("test-mxf/{name}.mxf")),
+            Some(&out),
+            regxml::PartitionTarget::default(),
+            regxml::RootMode::default(),
+        )
+        .unwrap();
+        let ours: Vec<Node> = nodes(&std::fs::read(&out).unwrap())
+            .into_iter()
+            .filter(|n| !is_label(n))
+            .collect();
+        let diffs = differences(
+            &ours,
+            &nodes(&read_bytes(&format!("test-regxml/{name}.xml"))),
+        );
+        assert!(
+            diffs.is_empty(),
+            "{name}: with the Java metadictionaries, output differs from the Java reference:\n{}",
+            diffs.join("\n")
+        );
+    }
+}
+
+/// The Java invocation `RegXMLDump -d regxml-dicts/ -i file.mxf` (no
+/// `-all`, no `-header`: they are the defaults) gives the reference output.
+#[test]
+fn the_java_command_line_works_unchanged() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_regxmllib-rs"))
+        .arg("RegXMLDump")
+        .arg("-d")
+        .arg(resources().join("regxml-dicts"))
+        .arg("-i")
+        .arg(resources().join("test-mxf/video1.mxf"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ours: Vec<Node> = nodes(&out.stdout)
+        .into_iter()
+        .filter(|n| !is_label(n))
+        .collect();
+    let diffs = differences(&ours, &nodes(&read_bytes("test-regxml/video1.xml")));
+    assert!(diffs.is_empty(), "{}", diffs.join("\n"));
 }
