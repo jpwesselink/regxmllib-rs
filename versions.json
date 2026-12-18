@@ -1,5 +1,8 @@
 {
   "stable": [],
-  "beta": null,
+  "beta": {
+    "label": "beta (main)",
+    "path": "/beta/"
+  },
   "prs": []
 }
