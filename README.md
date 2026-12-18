@@ -2,6 +2,8 @@
 
 A Rust port of [sandflow/regxmllib](https://github.com/sandflow/regxmllib) by Pierre-Anthony Lemieux, the Java reference implementation of SMPTE ST 2001-1 RegXML. regxmllib is licensed under BSD-2-Clause; see [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for its licence and for the files in this repository that come from it.
 
+**Documentation:** https://jpwesselink.github.io/regxmllib-rs/ (guides, CLI reference, events). API docs are on [docs.rs](https://docs.rs/regxml).
+
 Converts MXF (Material Exchange Format) header metadata into RegXML, an XML representation defined by SMPTE ST 2001-1. The test suite compares the output with the Java tool's output for the test files in `resources/`.
 
 ## Why
