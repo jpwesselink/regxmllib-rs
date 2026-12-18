@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use regxml::{
     event::{EventHandler, EventHandlerDecision, EventSeverity, FragmentEvent},
-    AuidNamer, MxfFragmentBuilder, MxfFragmentOptions, PartitionTarget, RootMode, XmlSchemaBuilder,
+    include_schema, schema_file_name, AuidNamer, MxfFragmentBuilder, MxfFragmentOptions,
+    PartitionTarget, RootMode, XmlSchemaBuilder, BASELINE_SCHEMA, BASELINE_SCHEMA_FILE,
+    INCLUDE_SCHEMA_FILE,
 };
 use regxml_dict::{
     importer::import_registers, meta_dictionary::is_metadictionary, ClassDefinition, Definition,
@@ -269,46 +271,77 @@ pub fn run_xml_registers_to_dict(inputs: &[PathBuf], output: &Path) -> Result<()
     Ok(())
 }
 
-/// Generate an XSD schema from compiled metadictionary files, or from the
-/// embedded SMPTE registers if no `-d` is provided.
-///
-/// `output` may be a directory (writes `schema.xsd` inside it, Java compat)
-/// or a file path.
-pub fn run_gen_dict_xsd(dict_paths: &[PathBuf], output: &Path) -> Result<()> {
-    let output = resolve_output(output, "schema.xsd");
-
-    let merged = if dict_paths.is_empty() {
-        tracing::debug!("using embedded SMPTE registers for XSD generation");
-        import_registers(&[EMBEDDED_ELEMENTS, EMBEDDED_GROUPS, EMBEDDED_TYPES])
-            .context("loading embedded SMPTE registers")?
+/// Load the definitions given with `-d`, or the embedded SMPTE registers
+/// if none, as one dictionary per namespace.
+fn load_dictionaries_by_namespace(dict_paths: &[PathBuf]) -> Result<MetaDictionaryCollection> {
+    let dict = if dict_paths.is_empty() {
+        tracing::debug!("using embedded SMPTE registers");
+        Dictionaries::Registers(
+            import_registers(&[EMBEDDED_ELEMENTS, EMBEDDED_GROUPS, EMBEDDED_TYPES])
+                .context("loading embedded SMPTE registers")?,
+        )
     } else {
-        let mut merged = MetaDictionary::new("", "");
-        for path in dict_paths {
-            let xml = std::fs::read(path).with_context(|| format!("reading {path:?}"))?;
-            let dict = MetaDictionary::from_xml(&xml)
-                .with_context(|| format!("parsing metadictionary {path:?}"))?;
-            for definition in dict.all_definitions() {
-                merged.add(definition.clone()).ok();
-            }
-        }
-        eprintln!(
-            "Loaded {} definitions from {} metadictionary file(s)",
-            merged.definition_count(),
-            dict_paths.len()
-        );
-        merged
+        let paths = expand_dict_paths(dict_paths)?;
+        let xml_bytes: Vec<Vec<u8>> = paths
+            .iter()
+            .map(|path| std::fs::read(path).with_context(|| format!("reading {path:?}")))
+            .collect::<Result<_>>()?;
+        Dictionaries::load(&paths, &xml_bytes)?
     };
+    match dict {
+        Dictionaries::Metadictionaries(coll) => Ok(coll),
+        Dictionaries::Registers(dict) => dict
+            .split_by_namespace()
+            .context("splitting the registers by namespace"),
+    }
+}
 
-    let out = File::create(&output).with_context(|| format!("creating {output:?}"))?;
-    let mut writer = BufWriter::new(out);
+/// Generate the XML Schemas of the dictionaries given with `-d` (or of the
+/// embedded SMPTE registers if none) into the directory `output`, as Java
+/// regxmllib's `GenerateDictionaryXMLSchema`: one XSD per namespace, named
+/// after its URI, `reg.xsd` (the baseline schema) and `include.xsd`
+/// (which imports all of them). Registers are split by namespace first.
+pub fn run_gen_dict_xsd(dict_paths: &[PathBuf], output: &Path) -> Result<()> {
+    if !output.is_dir() {
+        bail!("output {output:?} is not a directory");
+    }
+    let dicts = load_dictionaries_by_namespace(dict_paths)?;
 
-    let builder = XmlSchemaBuilder::new(&merged);
-    builder
-        .from_dictionary(&merged, &mut writer)
-        .context("generating XSD")?;
-    writer.flush().context("flushing output")?;
+    std::fs::write(output.join(BASELINE_SCHEMA_FILE), BASELINE_SCHEMA)
+        .with_context(|| format!("writing {BASELINE_SCHEMA_FILE} in {output:?}"))?;
 
-    eprintln!("Wrote XSD to {:?}", output);
+    let mut builder = XmlSchemaBuilder::new(&dicts).with_event_handler(Box::new(LogEvents));
+    let mut written: Vec<(String, String)> = Vec::new();
+    for md in dicts.dictionaries() {
+        if md.scheme_uri.is_empty() {
+            bail!(
+                "{} definitions have no namespace, so no target namespace for their XSD",
+                md.definition_count()
+            );
+        }
+        let fname = schema_file_name(&md.scheme_uri);
+        let path = output.join(&fname);
+        let mut doc = builder
+            .from_dictionary(md)
+            .with_context(|| format!("generating the XSD of {}", md.scheme_uri))?;
+        doc.add_comment(format!("By: regxmllib-rs {}", env!("CARGO_PKG_VERSION")));
+        doc.add_comment(format!("See: {}", env!("CARGO_PKG_REPOSITORY")));
+        let out = File::create(&path).with_context(|| format!("creating {path:?}"))?;
+        let mut writer = BufWriter::new(out);
+        doc.write(&mut writer)
+            .with_context(|| format!("writing {path:?}"))?;
+        writer.flush().context("flushing output")?;
+        written.push((md.scheme_uri.clone(), fname));
+    }
 
+    let include = include_schema(written.iter().map(|(ns, f)| (ns.as_str(), f.as_str())))
+        .context("generating include.xsd")?;
+    std::fs::write(output.join(INCLUDE_SCHEMA_FILE), include)
+        .with_context(|| format!("writing {INCLUDE_SCHEMA_FILE} in {output:?}"))?;
+
+    eprintln!(
+        "Wrote {} schema(s), {BASELINE_SCHEMA_FILE} and {INCLUDE_SCHEMA_FILE} to {output:?}",
+        written.len()
+    );
     Ok(())
 }

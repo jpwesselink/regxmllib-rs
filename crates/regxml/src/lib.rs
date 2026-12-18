@@ -16,4 +16,7 @@ pub use fragment::{AuidNamer, FragmentBuilder};
 pub use mxf_fragment::{
     MxfFragmentBuilder, MxfFragmentError, MxfFragmentOptions, PartitionTarget, RootMode,
 };
-pub use schema::XmlSchemaBuilder;
+pub use schema::{
+    include_schema, schema_file_name, SchemaDocument, XmlSchemaBuilder, BASELINE_SCHEMA,
+    BASELINE_SCHEMA_FILE, INCLUDE_SCHEMA_FILE,
+};

@@ -56,7 +56,9 @@ Notable differences:
 
 - **Registers built in.** The SMPTE Elements, Groups, Types and Labels registers are compiled into the binary, so `-d` and `-l` are optional. Pass them to use other registers.
 - **No pre-compilation step.** `RegXMLDump` reads raw SMPTE register XMLs directly. The Java tool requires pre-compiled metadictionary files from `XMLRegistersToDict` first.
-- **Single output file.** `XMLRegistersToDict` writes one combined `metadict.xml` instead of one file per namespace. `GenerateDictionaryXMLSchema` writes one `schema.xsd`.
+- **Single output file.** `XMLRegistersToDict` writes one combined `metadict.xml` instead of one file per namespace.
+- **Schemas from registers.** `GenerateDictionaryXMLSchema` also takes SMPTE registers (or none, for the built-in ones) and splits them by namespace, so it writes the same set of files as from Java's metadictionaries.
+- **No `GenerateXMLSchemaDocuments`.** The Java tool writes the XSD of the metadictionary format from its JAXB classes; it is not ported.
 - **`-d` accepts directories.** Pass a directory and all `*.xml` files inside are used automatically.
 
 ## CLI
@@ -98,15 +100,34 @@ regxmllib-rs XMLRegistersToDict \
 
 Writes `metadict.xml` into the output directory.
 
-### GenerateDictionaryXMLSchema — Generate XSD from metadictionary
+### GenerateDictionaryXMLSchema — Generate XML Schemas from metadictionaries
 
 ```bash
 regxmllib-rs GenerateDictionaryXMLSchema \
-  -d metadict.xml \
+  -d dicts/ \
   -o outdir/
 ```
 
-Writes `schema.xsd` into the output directory.
+Writes into the output directory, as the Java tool does:
+
+- one XSD per metadictionary (namespace), named after the namespace URI, e.g. `www-smpte-ra-org-reg-335-2012.xsd`, made with the model mapping rules of ST 2001-1 (Rules 4–6);
+- `reg.xsd`, the baseline schema (Rules 1–2), in the baseline namespace this crate's RegXML uses, `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`;
+- `include.xsd`, which imports all of them. Validate RegXML against this one.
+
+`-d` takes metadictionaries, or SMPTE registers, which are split by namespace; without `-d` the built-in registers are used. The output directory must exist.
+
+The schemas differ from Java's in a few places:
+
+- Rule 6.5 (Indirect) has mixed content and `processContents="skip"`, as ST 2001-1 gives it. Java leaves both out, so its schema rejects an Indirect value that is text.
+- `reg:uid` is required of a class only if its unique identifier property is required. If that property is optional, `reg:uid` is optional too, because an object without the property has no value for it.
+- Integer types of a size other than 1, 2, 4 or 8 bytes (`UInt48` in the current registers) get a range check. Java does not know these types.
+- `PackageIDType` in `reg.xsd` has no leading space in its pattern.
+- Definitions are written in order of symbol, so the output does not depend on hash order. There is no `Created:` date comment.
+
+Against these schemas, 6 of the 8 golden RegXML files in `resources/test-regxml/` are valid. The other two are invalid because of their content:
+
+- `escape-chars.xml` uses `reg:escape`, which Java's FragmentBuilder writes. ST 2001-1 names the attribute `reg:escaped`.
+- `indirect.xml` has TaggedValueDefinition objects without `TaggedValueParentProperties`, which the Groups register marks as required.
 
 ## Development
 
