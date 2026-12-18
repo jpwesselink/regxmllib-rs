@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2](https://github.com/jpwesselink/regxmllib-rs/compare/smpte-klv-v0.3.1...smpte-klv-v0.3.2) - 2026-12-18
+
+### Other
+
+- Write reg.xsd from ST 2001-1 and check metadictionaries against ST 2001-1a
+
 ## [0.3.1](https://github.com/jpwesselink/regxmllib-rs/compare/smpte-klv-v0.3.0...smpte-klv-v0.3.1) - 2026-12-18
 
 ### Other
