@@ -1,3 +1,5 @@
+//! The `regxmllib-rs` command. Run `regxmllib-rs --help` for the commands.
+
 use anyhow::{Context, Result};
 use clap::{ArgGroup, Parser, Subcommand};
 use std::path::PathBuf;

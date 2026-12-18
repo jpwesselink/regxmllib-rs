@@ -12,6 +12,7 @@ const INITIAL_VALUE_CAPACITY: usize = 64 * 1024;
 /// The key and length of a KLV triplet whose value has not been read yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KlvHeader {
+    /// The 16-byte key.
     pub key: Auid,
     /// Length of the value in bytes, as declared by the BER length.
     pub length: u64,
@@ -25,6 +26,8 @@ pub struct KlvStream<R: Read + Seek> {
 }
 
 impl<R: Read + Seek> KlvStream<R> {
+    /// A stream reading from the current position of `r`. Values up to
+    /// 256 MiB are accepted.
     pub fn new(r: R) -> Self {
         KlvStream {
             inner: r,
@@ -33,6 +36,7 @@ impl<R: Read + Seek> KlvStream<R> {
         }
     }
 
+    /// Set the longest value [`read_value`](Self::read_value) accepts, in bytes.
     pub fn with_max_value_len(mut self, max: u64) -> Self {
         self.max_value_len = max;
         self
@@ -44,6 +48,7 @@ impl<R: Read + Seek> KlvStream<R> {
         self.position
     }
 
+    /// The underlying reader.
     pub fn into_inner(self) -> R {
         self.inner
     }

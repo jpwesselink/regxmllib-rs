@@ -16,6 +16,8 @@ const KEY: [u8; 16] = [
 /// MXF Primer Pack — maps 2-byte local tags to ULs (SMPTE ST 377-1:2011 §9.2, Table 13).
 #[derive(Debug, Clone)]
 pub struct PrimerPack {
+    /// Each local tag of the partition's header metadata and the UL it stands
+    /// for (ST 377-1:2011 §9.2, Table 15).
     pub local_tag_register: LocalTagRegister,
 }
 

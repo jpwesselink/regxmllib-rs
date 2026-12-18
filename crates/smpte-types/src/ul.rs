@@ -7,21 +7,27 @@ use thiserror::Error;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Ul([u8; 16]);
 
+/// Error returned by [`Ul::from_urn`] and [`Ul::from_dot_value`].
 #[derive(Debug, Error)]
 pub enum UlParseError {
+    /// The string does not start with `urn:smpte:ul:`.
     #[error("invalid URN prefix, expected 'urn:smpte:ul:'")]
     InvalidPrefix,
+    /// The string does not hold 16 bytes; the value is the number found.
     #[error("wrong number of hex bytes: expected 16, got {0}")]
     WrongLength(usize),
+    /// The byte at this 0-based position is not two hex digits.
     #[error("invalid hex digit at byte position {0}")]
     InvalidHex(usize),
 }
 
 impl Ul {
+    /// Wraps 16 bytes in UL storage order (ST 377-1:2011 §4.2.1, Table 1).
     pub fn from_bytes(b: [u8; 16]) -> Self {
         Ul(b)
     }
 
+    /// The 16 bytes of the label.
     pub fn as_bytes(&self) -> &[u8; 16] {
         &self.0
     }
@@ -64,6 +70,8 @@ impl Ul {
         self.equals_with_mask(other, 0xFEFF)
     }
 
+    /// True if byte 5 (1-based), the category designator, is 02h: the key of
+    /// a group (set or pack) rather than of a single item.
     pub fn is_group_key(&self) -> bool {
         self.0[4] == 0x02
     }
@@ -108,14 +116,17 @@ impl Ul {
         self.0[8]
     }
 
+    /// True if byte 9 (1-based) is 13: organizationally registered for public use.
     pub fn is_class13(&self) -> bool {
         self.class() == 13
     }
 
+    /// True if byte 9 (1-based) is 14: organizationally registered for private use.
     pub fn is_class14(&self) -> bool {
         self.class() == 14
     }
 
+    /// True if byte 9 (1-based) is 15: experimental.
     pub fn is_class15(&self) -> bool {
         self.class() == 15
     }

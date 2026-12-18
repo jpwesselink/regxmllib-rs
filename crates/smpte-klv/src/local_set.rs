@@ -13,12 +13,15 @@ pub type LocalTagRegister = HashMap<u16, Ul>;
 /// A KLV local set: a collection of items keyed by resolved [`Auid`]s.
 ///
 /// Local sets use local tags (resolved via a [`LocalTagRegister`]) rather
-/// than full 16-byte keys (SMPTE ST 336 §6.3.3). How tags and lengths are
-/// coded is in byte 6 of the set key (ST 336 Table 5): MXF header metadata
-/// uses 53h, 2-byte tags and 2-byte lengths.
+/// than full 16-byte keys (SMPTE ST 336; ST 377-1:2011 §6.3.5). How tags
+/// and lengths are coded is in byte 6 of the set key (ST 336 Table 5): MXF
+/// header metadata uses 53h, 2-byte tags and 2-byte lengths.
 #[derive(Debug, Clone)]
 pub struct LocalSet {
+    /// The key of the set.
     pub key: Auid,
+    /// The items in the order of the set, each keyed by the UL its local tag
+    /// stands for.
     pub items: Vec<MemoryTriplet>,
 }
 

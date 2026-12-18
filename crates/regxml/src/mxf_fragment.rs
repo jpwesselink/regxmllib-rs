@@ -88,8 +88,11 @@ pub enum RootMode {
 /// Options for [`MxfFragmentBuilder`].
 #[derive(Default)]
 pub struct MxfFragmentOptions {
+    /// Which partition's header metadata to convert.
     pub partition: PartitionTarget,
+    /// Which object to start from.
     pub root_mode: RootMode,
+    /// Where events go; `None` drops them.
     pub event_handler: Option<Box<dyn EventHandler>>,
     /// Optional UL → symbol resolver for ExtendibleEnumeration values.
     /// Populate from a SMPTE Labels register via `regxml_dict::LabelsRegister`.
@@ -101,6 +104,34 @@ pub struct MxfFragmentBuilder;
 
 impl MxfFragmentBuilder {
     /// Read MXF from `reader`, write RegXML to `writer` using `dictionaries`.
+    ///
+    /// The output is an XML document whose root element is the RegXML
+    /// fragment of the root object (ST 2001-1 §7.2).
+    ///
+    /// ```
+    /// use std::fs::{self, File};
+    /// use regxml::{MxfFragmentBuilder, MxfFragmentOptions, PartitionTarget};
+    /// use regxml_dict::importer::import_registers;
+    ///
+    /// # let res = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources");
+    /// let elements = fs::read(format!("{res}/registers/Elements.xml"))?;
+    /// let groups = fs::read(format!("{res}/registers/Groups.xml"))?;
+    /// let types = fs::read(format!("{res}/registers/Types.xml"))?;
+    /// let dict = import_registers(&[&elements, &groups, &types])?;
+    ///
+    /// let mut mxf = File::open(format!("{res}/test-mxf/audio1.mxf"))?;
+    /// let options = MxfFragmentOptions {
+    ///     partition: PartitionTarget::Header,
+    ///     ..Default::default()
+    /// };
+    /// let mut out = Vec::new();
+    /// MxfFragmentBuilder::from_reader(&mut mxf, &mut out, &dict, options)?;
+    ///
+    /// let xml = String::from_utf8(out)?;
+    /// assert!(xml.contains(":Preface "));
+    /// assert!(xml.contains(">urn:uuid:afa42131-e099-47fa-493a-f4e0740a3654</"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn from_reader<R, W, D>(
         reader: &mut R,
         writer: W,
@@ -473,22 +504,32 @@ fn skip<R: Read + Seek>(klv: &mut KlvStream<R>, header: KlvHeader) -> Result<(),
 
 // ── Error type ────────────────────────────────────────────────────────────────
 
+/// Error from [`MxfFragmentBuilder::from_reader`].
 #[derive(Debug, thiserror::Error)]
 pub enum MxfFragmentError {
+    /// Reading the MXF structure failed.
     #[error("MXF error: {0}")]
     Mxf(#[from] smpte_mxf::MxfError),
+    /// Building the RegXML failed.
     #[error("fragment error: {0}")]
     Fragment(#[from] FragmentError),
+    /// Reading the KLV data failed.
     #[error("KLV error: {0}")]
     Klv(String),
+    /// Writing the XML failed.
     #[error("XML error: {0}")]
     Xml(String),
+    /// Seeking in the source failed.
     #[error("I/O error: {0}")]
     Io(String),
+    /// The partition does not start with a partition pack.
     #[error("no partition pack found")]
     MissingPartitionPack,
+    /// The partition has no primer pack.
     #[error("no primer pack found")]
     MissingPrimerPack,
+    /// No Preface set, or with [`RootMode::EssenceDescriptor`] no essence
+    /// descriptor.
     #[error("no root object found in header metadata")]
     MissingRootObject,
 }

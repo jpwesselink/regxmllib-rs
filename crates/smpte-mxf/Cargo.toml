@@ -8,6 +8,7 @@ repository.workspace   = true
 homepage.workspace     = true
 authors.workspace      = true
 description  = "SMPTE ST 377-1 MXF partition packs, primer packs, RIP parsing and file seeking"
+readme       = "README.md"
 keywords     = ["smpte", "mxf", "st377", "partition", "primer"]
 categories   = ["encoding", "multimedia", "parser-implementations"]
 exclude      = ["tests/"]
