@@ -83,6 +83,14 @@ const DATE_STRUCT_TYPE_UL: [u8; 16] = [
 ];
 
 // TimeStruct: 060e2b34.01040101.03010600.00000000
+/// Boolean (urn:smpte:ul:060e2b34.01040101.01040100.00000000).
+const BOOLEAN_TYPE_UL: [u8; 16] = [
+    0x06, 0x0E, 0x2B, 0x34, 0x01, 0x04, 0x01, 0x01, 0x01, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+/// ProductReleaseType (urn:smpte:ul:060e2b34.01040101.02010101.00000000).
+const PRODUCT_RELEASE_TYPE_UL: [u8; 16] = [
+    0x06, 0x0E, 0x2B, 0x34, 0x01, 0x04, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+];
 const TIME_STRUCT_TYPE_UL: [u8; 16] = [
     0x06, 0x0E, 0x2B, 0x34, 0x01, 0x04, 0x01, 0x01, 0x03, 0x01, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -639,7 +647,23 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let mut b = [0u8; 16];
         b.copy_from_slice(&data[..16]);
         let auid = Auid::from_bytes(b);
-        write_text(writer, &auid.to_string())
+        write_text(writer, &auid.to_string())?;
+        self.write_label_comment(&auid, writer)
+    }
+
+    /// The name of `auid` in the labels, when they give one, as a comment
+    /// after the value (Java FragmentBuilder appendCommentWithAUIDName).
+    fn write_label_comment(
+        &self,
+        auid: &Auid,
+        writer: &mut Writer<impl Write>,
+    ) -> Result<(), FragmentError> {
+        if let Some(name) = self.auid_namer.as_ref().and_then(|n| n.name_of(auid)) {
+            writer
+                .write_event(Event::Comment(BytesText::new(name)))
+                .map_err(|e| FragmentError::Xml(e.to_string()))?;
+        }
+        Ok(())
     }
 
     fn rule5_record_uuid(
@@ -714,13 +738,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         if data.len() < 4 {
             return write_text(writer, &hex_bytes(data));
         }
-        write_text(
-            writer,
-            &format!(
-                "{:02}:{:02}:{:02}.{:02}",
-                data[0], data[1], data[2], data[3]
-            ),
-        )
+        write_text(writer, &iso8601_time(data[0], data[1], data[2], data[3]))
     }
 
     fn rule5_record_timestamp(
@@ -736,18 +754,10 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let year = u16::from_be_bytes([data[0], data[1]]);
         let month = data[2];
         let day = data[3];
-        let frac_ms = data[7] as u32 * 4; // 1/250 s → ms (×4)
-        let ts = if frac_ms == 0 {
-            format!(
-                "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-                data[4], data[5], data[6]
-            )
-        } else {
-            format!(
-                "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-                data[4], data[5], data[6], frac_ms
-            )
-        };
+        let ts = format!(
+            "{year:04}-{month:02}-{day:02}T{}",
+            iso8601_time(data[4], data[5], data[6], data[7])
+        );
         write_text(writer, &ts)
     }
 
@@ -839,21 +849,66 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
-        // Read integer value.
-        let val: i64 = match data.len() {
-            1 => data[0] as i8 as i64,
-            2 => i16::from_be_bytes([data[0], data[1]]) as i64,
-            4 => i32::from_be_bytes(data[..4].try_into().unwrap()) as i64,
-            8 => i64::from_be_bytes(data[..8].try_into().unwrap()),
-            _ => return write_text(writer, &hex_bytes(data)),
+        match self.enumeration_text(td, data) {
+            Some(text) => write_text(writer, &text),
+            None => writer
+                .write_event(Event::Comment(BytesText::new(
+                    "Enum does not have an Integer base type.",
+                )))
+                .map_err(|e| FragmentError::Xml(e.to_string())),
+        }
+    }
+
+    /// The text of an Enumeration value, as Java's FragmentBuilder
+    /// (applyRule5_2) writes it: the value is read with the size and
+    /// signedness of the enumeration's integer type (two bytes for
+    /// ProductReleaseType, listed as UInt8), `UNDEFINED` when no element
+    /// has it, `ERROR` when there are no bytes. A Boolean is true for any
+    /// value but 0 (ST 377-1). `None`: the enumeration has no integer type.
+    fn enumeration_text(
+        &self,
+        td: &regxml_dict::definition::EnumerationTypeDef,
+        data: &[u8],
+    ) -> Option<String> {
+        let (size, is_signed) = match self
+            .resolver
+            .get_definition(&td.element_type)
+            .and_then(|d| match d {
+                Definition::Type(t) => Some(find_base_definition(self.resolver, t)),
+                _ => None,
+            }) {
+            Some(TypeDefinition::Integer(i)) => (i.size as usize, i.is_signed),
+            _ => return None,
         };
-        let name = td
-            .elements
-            .iter()
-            .find(|e| e.value == val)
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| val.to_string());
-        write_text(writer, &name)
+        let id = td.identification.as_ul().map(|u| *u.as_bytes());
+        let len = if id == Some(PRODUCT_RELEASE_TYPE_UL) {
+            2
+        } else {
+            size
+        };
+        let val = &data[..len.min(data.len())];
+        if val.is_empty() {
+            return Some("ERROR".into());
+        }
+        // Big-endian, sign-extended when signed (Java BigInteger.intValue).
+        let negative = is_signed && val[0] & 0x80 != 0;
+        let mut n: i64 = if negative { -1 } else { 0 };
+        for b in val {
+            n = (n << 8) | i64::from(*b);
+        }
+        let n = i64::from(n as i32);
+        let wanted = if id == Some(BOOLEAN_TYPE_UL) {
+            i64::from(n != 0)
+        } else {
+            n
+        };
+        Some(
+            td.elements
+                .iter()
+                .rev()
+                .find(|e| e.value == wanted)
+                .map_or_else(|| "UNDEFINED".into(), |e| e.name.clone()),
+        )
     }
 
     // ── Rule 5.2a: ExtendibleEnumeration ─────────────────────────────────────
@@ -875,12 +930,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         // a comment (Java FragmentBuilder applyRule5_3: ST 2001-1 has no
         // other place for it, and a symbol is not a valid value).
         write_text(writer, &auid.to_string())?;
-        if let Some(name) = self.auid_namer.as_ref().and_then(|n| n.name_of(&auid)) {
-            writer
-                .write_event(Event::Comment(BytesText::new(name)))
-                .map_err(|e| FragmentError::Xml(e.to_string()))?;
-        }
-        Ok(())
+        self.write_label_comment(&auid, writer)
     }
 
     // ── Rule 5.4: FixedArray ──────────────────────────────────────────────────
@@ -1513,6 +1563,17 @@ fn st2001_escape(s: &str) -> String {
     out
 }
 
+/// A TimeStruct as Java's FragmentBuilder writes it: `HH:MM:SS[.mmm]Z`,
+/// the fraction in units of 4 ms (ST 377-1; ST 2001-1 reads it otherwise).
+fn iso8601_time(hour: u8, minute: u8, second: u8, fraction: u8) -> String {
+    let millis = u32::from(fraction) * 4;
+    if millis == 0 {
+        format!("{hour:02}:{minute:02}:{second:02}Z")
+    } else {
+        format!("{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+    }
+}
+
 /// The text of a Character value of type `type_id`.
 fn character_text(type_id: &Auid, data: &[u8]) -> String {
     if type_id.as_ul().map(Ul::as_bytes) == Some(&CHARACTER_TYPE_UL) {
@@ -1760,5 +1821,147 @@ mod batch_tests {
     #[test]
     fn a_huge_item_length_writes_nothing() {
         assert_eq!(batch_xml(1, u32::MAX, 2), "");
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use std::collections::HashMap;
+
+    use regxml_dict::definition::{EnumerationElement, EnumerationTypeDef, IntegerTypeDef};
+
+    use super::*;
+
+    fn ul(last: u8, b11: u8) -> Auid {
+        Auid::from_bytes([
+            0x06, 0x0E, 0x2B, 0x34, 0x01, 0x04, 0x01, 0x01, 0x0f, 0x0f, b11, last, 0, 0, 0, 0,
+        ])
+    }
+
+    struct Types(HashMap<Auid, Definition>);
+
+    impl DefinitionResolver for Types {
+        fn get_definition(&self, id: &Auid) -> Option<&Definition> {
+            self.0.get(id)
+        }
+        fn get_subclasses_of(&self, _: &ClassDefinition) -> Vec<Auid> {
+            Vec::new()
+        }
+        fn get_members_of(&self, _: &ClassDefinition) -> Vec<Auid> {
+            Vec::new()
+        }
+    }
+
+    fn int(id: Auid, size: u8, is_signed: bool) -> (Auid, Definition) {
+        let d = TypeDefinition::Integer(IntegerTypeDef {
+            identification: id,
+            symbol: format!("Int{size}{is_signed}"),
+            namespace: REGXML_NS.into(),
+            size,
+            is_signed,
+        });
+        (id, Definition::Type(d))
+    }
+
+    fn enumeration(id: Auid, element_type: Auid, elements: &[(&str, i64)]) -> EnumerationTypeDef {
+        EnumerationTypeDef {
+            identification: id,
+            symbol: "E".into(),
+            namespace: REGXML_NS.into(),
+            element_type,
+            elements: elements
+                .iter()
+                .map(|(n, v)| EnumerationElement {
+                    name: (*n).into(),
+                    value: *v,
+                })
+                .collect(),
+        }
+    }
+
+    const UINT8: (u8, u8) = (1, 1);
+    const INT8: (u8, u8) = (1, 2);
+
+    fn types() -> Types {
+        Types(HashMap::from([
+            int(ul(UINT8.0, UINT8.1), 1, false),
+            int(ul(INT8.0, INT8.1), 1, true),
+        ]))
+    }
+
+    fn enum_xml(td: &EnumerationTypeDef, data: &[u8]) -> String {
+        let types = types();
+        let builder = FragmentBuilder::new(&types);
+        let mut w = Writer::new(Vec::new());
+        builder.rule5_enumeration(td, data, &mut w).unwrap();
+        String::from_utf8(w.into_inner()).unwrap()
+    }
+
+    fn u8_enum() -> EnumerationTypeDef {
+        enumeration(
+            ul(9, 9),
+            ul(UINT8.0, UINT8.1),
+            &[("Zero", 0), ("One", 1), ("Max", 255)],
+        )
+    }
+
+    /// The value is read with the size and signedness of the enumeration's
+    /// integer type (Java FragmentBuilder applyRule5_2).
+    #[test]
+    fn an_enumeration_reads_its_integer_type() {
+        assert_eq!(enum_xml(&u8_enum(), &[1]), "One");
+        assert_eq!(enum_xml(&u8_enum(), &[0xff]), "Max");
+        let signed = enumeration(ul(9, 9), ul(INT8.0, INT8.1), &[("Minus", -1)]);
+        assert_eq!(enum_xml(&signed, &[0xff]), "Minus");
+        // Only the type's size is read.
+        assert_eq!(enum_xml(&u8_enum(), &[1, 0]), "One");
+    }
+
+    #[test]
+    fn an_unknown_enumeration_value_is_undefined_and_no_data_an_error() {
+        assert_eq!(enum_xml(&u8_enum(), &[7]), "UNDEFINED");
+        assert_eq!(enum_xml(&u8_enum(), &[]), "ERROR");
+    }
+
+    /// ST 377-1: a Boolean is true for any value other than 0. (Java means
+    /// to do this but compares the element type with Boolean, which is
+    /// UInt8, so it writes UNDEFINED.)
+    #[test]
+    fn a_boolean_is_true_for_any_value_but_zero() {
+        let boolean = enumeration(
+            Auid::from_bytes(BOOLEAN_TYPE_UL),
+            ul(UINT8.0, UINT8.1),
+            &[("False", 0), ("True", 1)],
+        );
+        assert_eq!(enum_xml(&boolean, &[0]), "False");
+        assert_eq!(enum_xml(&boolean, &[2]), "True");
+    }
+
+    /// ProductReleaseType is listed as a UInt8 enumeration but encoded in
+    /// two bytes (Java FragmentBuilder).
+    #[test]
+    fn product_release_type_is_read_as_two_bytes() {
+        let prt = enumeration(
+            Auid::from_bytes(PRODUCT_RELEASE_TYPE_UL),
+            ul(UINT8.0, UINT8.1),
+            &[("Released", 3)],
+        );
+        assert_eq!(enum_xml(&prt, &[0, 3]), "Released");
+    }
+
+    fn time_xml(data: &[u8]) -> String {
+        let types = types();
+        let builder = FragmentBuilder::new(&types);
+        let mut w = Writer::new(Vec::new());
+        builder.rule5_record_time(data, &mut w).unwrap();
+        String::from_utf8(w.into_inner()).unwrap()
+    }
+
+    /// The fraction of a TimeStruct is in units of 4 ms (ST 377-1), written
+    /// as milliseconds, with a Z, as the time of a TimeStamp.
+    #[test]
+    fn a_time_struct_is_an_iso_8601_time() {
+        assert_eq!(time_xml(&[10, 20, 30, 0]), "10:20:30Z");
+        assert_eq!(time_xml(&[10, 20, 30, 25]), "10:20:30.100Z");
     }
 }
