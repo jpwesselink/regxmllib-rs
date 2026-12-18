@@ -13,7 +13,7 @@ use smpte_klv::LocalSet;
 use smpte_types::{Auid, Ul};
 
 use crate::{
-    event::{EventCode, EventHandlerDecision, EventSeverity, FragmentEvent},
+    event::{EventCode, EventHandlerDecision, FragmentEvent},
     EventHandler, FragmentError,
 };
 
@@ -136,7 +136,7 @@ pub struct FragmentBuilder<'dict, R: DefinitionResolver> {
     resolver: &'dict R,
     /// Instance UUID → LocalSet for strong reference resolution.
     sets: HashMap<Auid, LocalSet>,
-    handler: Option<Box<dyn EventHandler>>,
+    handler: std::cell::RefCell<Option<Box<dyn EventHandler>>>,
     auid_namer: Option<Box<dyn AuidNamer>>,
     /// namespace URI → prefix (e.g. REGXML_NS → "reg")
     ns_prefixes: HashMap<String, String>,
@@ -151,7 +151,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         FragmentBuilder {
             resolver,
             sets: HashMap::new(),
-            handler: None,
+            handler: std::cell::RefCell::new(None),
             auid_namer: None,
             ns_prefixes,
             written: HashSet::new(),
@@ -159,7 +159,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
     }
 
     pub fn with_event_handler(mut self, h: Box<dyn EventHandler>) -> Self {
-        self.handler = Some(h);
+        self.handler = std::cell::RefCell::new(Some(h));
         self
     }
 
@@ -197,25 +197,43 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
 
     // ── event helper ──────────────────────────────────────────────────────────
 
+    /// Report `code` (with Java regxmllib's severity for it) to the handler;
+    /// an error when the handler aborts.
     fn fire_event(
-        &mut self,
+        &self,
         code: EventCode,
-        severity: EventSeverity,
         location: &str,
         reason: &str,
     ) -> Result<(), FragmentError> {
         let ev = FragmentEvent {
             code,
-            severity,
+            severity: code.severity(),
             location: location.to_owned(),
             reason: reason.to_owned(),
         };
-        if let Some(h) = &mut self.handler {
+        if let Some(h) = self.handler.borrow_mut().as_mut() {
             if h.handle(&ev) == EventHandlerDecision::Abort {
                 return Err(FragmentError::Fatal(reason.to_owned()));
             }
         }
         Ok(())
+    }
+
+    /// Report `code` and keep its reason as a comment in the output, as
+    /// Java regxmllib's FragmentBuilder does (addInformativeComment).
+    fn report(
+        &self,
+        writer: &mut Writer<impl Write>,
+        code: EventCode,
+        location: &str,
+        reason: &str,
+    ) -> Result<(), FragmentError> {
+        self.fire_event(code, location, reason)?;
+        writer
+            .write_event(Event::Comment(BytesText::from_escaped(
+                reason.replace("--", "- -"),
+            )))
+            .map_err(|e| FragmentError::Xml(e.to_string()))
     }
 
     // ── Rule 3: Group → XML element ───────────────────────────────────────────
@@ -238,13 +256,25 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             _ => {
                 self.fire_event(
                     EventCode::UnknownGroup,
-                    EventSeverity::Warn,
-                    &group.key.to_string(),
-                    "group key not found in dictionary",
+                    "",
+                    &format!("Unknown Group UL {}", group.key),
                 )?;
                 return Ok(());
             }
         };
+        if let (Some(file), Some(reg)) = (group.key.as_ul(), cd.identification.as_ul()) {
+            if file.as_bytes()[7] != reg.as_bytes()[7] {
+                self.fire_event(
+                    EventCode::VersionByteMismatch,
+                    "",
+                    &format!(
+                        "Group UL {} in file does not have the same version as in the register (0x{:02x})",
+                        group.key,
+                        reg.as_bytes()[7]
+                    ),
+                )?;
+            }
+        }
 
         // 2. Find InstanceUID for cycle detection (always INSTANCE_UID_UL key).
         // Use version-normalised comparison: byte 7 may differ between primer and constant.
@@ -269,11 +299,11 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             // its first byte is: name it as one in messages.
             let uid_text = instance_uid_text(uid);
             if visited.contains(&uid) {
-                self.fire_event(
+                self.report(
+                    writer,
                     EventCode::CircularStrongReference,
-                    EventSeverity::Warn,
-                    &uid_text,
-                    "circular strong reference detected",
+                    &format!("Group {}", cd.symbol),
+                    &format!("Circular Strong Reference to Set UID {uid_text}"),
                 )?;
                 return Ok(());
             }
@@ -343,13 +373,25 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             let normalised_key = ul_zero_version(item.key);
             if let Some(pd) = all_props.get(&normalised_key) {
                 let pd = pd.clone();
+                if let (Some(file), Some(reg)) = (item.key.as_ul(), pd.identification.as_ul()) {
+                    if file.as_bytes()[7] != reg.as_bytes()[7] {
+                        self.fire_event(
+                            EventCode::VersionByteMismatch,
+                            &format!("Group {}", cd.symbol),
+                            &format!(
+                                "Property UL {} in file does not have the same version as in the register (0x{:02x})",
+                                item.key,
+                                reg.as_bytes()[7]
+                            ),
+                        )?;
+                    }
+                }
                 self.apply_rule4(&pd, &item.value, writer, visited)?;
             } else {
                 self.fire_event(
                     EventCode::UnknownProperty,
-                    EventSeverity::Warn,
-                    &item.key.to_string(),
-                    "property key not found in dictionary",
+                    &format!("Group {}", cd.symbol),
+                    &format!("Unknown property {}", key_text(&item.key)),
                 )?;
                 // The value of the dark property, as Java's FragmentBuilder
                 // keeps it: a comment in the group's element.
@@ -401,11 +443,23 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let type_def = match self.resolver.get_definition(&pd.property_type) {
             Some(Definition::Type(td)) => td.clone(),
             _ => {
-                // Unknown type — emit raw hex.
+                // Unknown type: the element with a comment and no value, as
+                // in Java FragmentBuilder applyRule4.
                 let ns = pd.namespace.clone();
                 let prefix = self.ns_prefix(&ns);
                 let elem_name = format!("{}:{}", prefix, pd.symbol);
-                self.write_simple_elem(writer, &elem_name, &hex_bytes(data))?;
+                writer
+                    .write_event(Event::Start(BytesStart::new(elem_name.clone())))
+                    .map_err(|e| FragmentError::Xml(e.to_string()))?;
+                self.report(
+                    writer,
+                    EventCode::UnknownType,
+                    &format!("Property {}", pd.symbol),
+                    &format!("Type {} not found", pd.property_type),
+                )?;
+                writer
+                    .write_event(Event::End(BytesEnd::new(elem_name)))
+                    .map_err(|e| FragmentError::Xml(e.to_string()))?;
                 return Ok(());
             }
         };
@@ -456,6 +510,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             writer
                 .write_event(Event::Text(text_event(&text)))
                 .map_err(|e| FragmentError::Xml(e.to_string()))?;
+            if data == [0x49, 0x49] {
+                self.report(
+                    writer,
+                    EventCode::UnexpectedByteOrder,
+                    &format!("Property {}", pd.symbol),
+                    "ByteOrder property set to little-endian: either the property is set \
+                     incorrectly or the file does not conform to MXF. Processing will \
+                     assume a big-endian byte order going forward.",
+                )?;
+            }
         } else {
             self.apply_rule5(&type_def, data, writer, visited)?;
         }
@@ -537,26 +601,28 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
-        let text = if is_signed {
-            match (size, data.len()) {
-                (1, 1) => (data[0] as i8).to_string(),
-                (2, 2) => i16::from_be_bytes([data[0], data[1]]).to_string(),
-                (4, 4) => i32::from_be_bytes([data[0], data[1], data[2], data[3]]).to_string(),
-                (8, 8) => i64::from_be_bytes(data[..8].try_into().unwrap()).to_string(),
-                _ => hex_bytes(data),
-            }
-        } else {
-            match (size, data.len()) {
-                (1, 1) => data[0].to_string(),
-                (2, 2) => u16::from_be_bytes([data[0], data[1]]).to_string(),
-                (4, 4) => u32::from_be_bytes([data[0], data[1], data[2], data[3]]).to_string(),
-                (8, 8) => u64::from_be_bytes(data[..8].try_into().unwrap()).to_string(),
-                _ => hex_bytes(data),
-            }
-        };
-        writer
-            .write_event(Event::Text(text_event(&text)))
-            .map_err(|e| FragmentError::Xml(e.to_string()))
+        // As Java FragmentBuilder applyRule5_6: the type's size is read (a
+        // shorter value as far as it goes, with a comment), no bytes is NaN.
+        let len = usize::from(size);
+        let val = &data[..len.min(data.len())];
+        if val.is_empty() || len > 16 {
+            write_text(writer, "NaN")?;
+            return self.report(writer, EventCode::ValueLengthMismatch, "Integer", "No data");
+        }
+        let negative = is_signed && val[0] & 0x80 != 0;
+        let mut n: i128 = if negative { -1 } else { 0 };
+        for b in val {
+            n = (n << 8) | i128::from(*b);
+        }
+        write_text(writer, &n.to_string())?;
+        if val.len() != len {
+            let reason = format!(
+                "Incorrect field length: expected {len} and parsed {}.",
+                val.len()
+            );
+            self.report(writer, EventCode::ValueLengthMismatch, "Integer", &reason)?;
+        }
+        Ok(())
     }
 
     // ── Rule 5.1: Character ───────────────────────────────────────────────────
@@ -849,13 +915,14 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
-        match self.enumeration_text(td, data) {
+        match self.enumeration_text(td, data)? {
             Some(text) => write_text(writer, &text),
-            None => writer
-                .write_event(Event::Comment(BytesText::new(
-                    "Enum does not have an Integer base type.",
-                )))
-                .map_err(|e| FragmentError::Xml(e.to_string())),
+            None => self.report(
+                writer,
+                EventCode::UnsupportedEnumType,
+                &format!("Enum {}", td.symbol),
+                "Enum does not have an Integer base type.",
+            ),
         }
     }
 
@@ -869,7 +936,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         &self,
         td: &regxml_dict::definition::EnumerationTypeDef,
         data: &[u8],
-    ) -> Option<String> {
+    ) -> Result<Option<String>, FragmentError> {
         let (size, is_signed) = match self
             .resolver
             .get_definition(&td.element_type)
@@ -878,7 +945,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                 _ => None,
             }) {
             Some(TypeDefinition::Integer(i)) => (i.size as usize, i.is_signed),
-            _ => return None,
+            _ => return Ok(None),
         };
         let id = td.identification.as_ul().map(|u| *u.as_bytes());
         let len = if id == Some(PRODUCT_RELEASE_TYPE_UL) {
@@ -887,8 +954,10 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             size
         };
         let val = &data[..len.min(data.len())];
+        let location = format!("Enum {}", td.symbol);
         if val.is_empty() {
-            return Some("ERROR".into());
+            self.fire_event(EventCode::ValueLengthMismatch, &location, "No data")?;
+            return Ok(Some("ERROR".into()));
         }
         // Big-endian, sign-extended when signed (Java BigInteger.intValue).
         let negative = is_signed && val[0] & 0x80 != 0;
@@ -902,13 +971,30 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         } else {
             n
         };
-        Some(
-            td.elements
-                .iter()
-                .rev()
-                .find(|e| e.value == wanted)
-                .map_or_else(|| "UNDEFINED".into(), |e| e.name.clone()),
-        )
+        // Java writes the events' comments, then replaces the content with
+        // the text: only the events remain.
+        let name = match td.elements.iter().rev().find(|e| e.value == wanted) {
+            Some(e) => e.name.clone(),
+            None => {
+                self.fire_event(
+                    EventCode::UnknownEnumValue,
+                    &location,
+                    &format!("Undefined value {n}"),
+                )?;
+                return Ok(Some("UNDEFINED".into()));
+            }
+        };
+        if val.len() != len {
+            self.fire_event(
+                EventCode::ValueLengthMismatch,
+                &location,
+                &format!(
+                    "Incorrect length: expected {len} and received {}",
+                    val.len()
+                ),
+            )?;
+        }
+        Ok(Some(name))
     }
 
     // ── Rule 5.2a: ExtendibleEnumeration ─────────────────────────────────────
@@ -1100,7 +1186,12 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         visited: &mut HashSet<Auid>,
     ) -> Result<(), FragmentError> {
         if data.len() < 16 {
-            return write_text(writer, &hex_bytes(data));
+            return self.report(
+                writer,
+                EventCode::ValueLengthMismatch,
+                "StrongReference",
+                "Value too short",
+            );
         }
         let mut b = [0u8; 16];
         b.copy_from_slice(&data[..16]);
@@ -1110,8 +1201,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let target = match self.sets.get(&uid) {
             Some(s) => s.clone(),
             None => {
-                // Target not found — emit as urn string.
-                return write_text(writer, &uid.to_string());
+                let reason = format!(
+                    "Strong Reference target {} is not found",
+                    instance_uid_text(uid)
+                );
+                return self.report(
+                    writer,
+                    EventCode::StrongReferenceNotFound,
+                    "StrongReference",
+                    &reason,
+                );
             }
         };
         self.apply_rule3(&target, writer, visited)
@@ -1230,10 +1329,14 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         // Layout: 1 byte byte-order + 16 byte type identifier + value bytes.
         // Byte-order byte: 0x42 ('B') = big-endian, 0x4C ('L') = little-endian.
         if data.len() < 17 {
-            return write_text(writer, &hex_bytes(data));
+            return self.report(writer, EventCode::InvalidIdau, "Indirect", "Invalid IDAU");
         }
         let Some((type_def, value, little_endian)) = self.indirect_parts(data) else {
-            return write_text(writer, &hex_bytes(&data[17..]));
+            let reason = format!(
+                "No definition found for indirect type {}.",
+                Auid::from_bytes(data[1..17].try_into().expect("16 bytes"))
+            );
+            return self.report(writer, EventCode::UnknownType, "Indirect", &reason);
         };
 
         // For string types with little-endian byte order, decode as UTF-16LE.
@@ -1337,23 +1440,6 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
     }
 
     // ── Utility: write a simple tag with text content ─────────────────────────
-
-    fn write_simple_elem(
-        &self,
-        writer: &mut Writer<impl Write>,
-        tag: &str,
-        text: &str,
-    ) -> Result<(), FragmentError> {
-        writer
-            .write_event(Event::Start(BytesStart::new(tag)))
-            .map_err(|e| FragmentError::Xml(e.to_string()))?;
-        writer
-            .write_event(Event::Text(text_event(text)))
-            .map_err(|e| FragmentError::Xml(e.to_string()))?;
-        writer
-            .write_event(Event::End(BytesEnd::new(tag)))
-            .map_err(|e| FragmentError::Xml(e.to_string()))
-    }
 }
 
 // ── Free helper functions ─────────────────────────────────────────────────────
@@ -1642,11 +1728,12 @@ fn read_characters_ascii(data: &[u8], strip_nul: bool) -> String {
 
 /// Read UTF-8 bytes as a string.
 fn read_characters_utf8(data: &[u8], strip_nul: bool) -> String {
-    let s = std::str::from_utf8(data).unwrap_or("");
+    // Invalid sequences become U+FFFD, as with Java's InputStreamReader.
+    let s = String::from_utf8_lossy(data);
     let s = if strip_nul {
         s.split('\0').next().unwrap_or_default()
     } else {
-        s
+        &s
     };
     st2001_escape(s)
 }
@@ -1947,6 +2034,87 @@ mod value_tests {
             &[("Released", 3)],
         );
         assert_eq!(enum_xml(&prt, &[0, 3]), "Released");
+    }
+
+    /// The events a builder reported.
+    #[derive(Clone, Default)]
+    struct Events(std::sync::Arc<std::sync::Mutex<Vec<FragmentEvent>>>);
+
+    impl EventHandler for Events {
+        fn handle(&mut self, event: &FragmentEvent) -> EventHandlerDecision {
+            self.0.lock().unwrap().push(event.clone());
+            EventHandlerDecision::Continue
+        }
+    }
+
+    impl Events {
+        fn codes(&self) -> Vec<EventCode> {
+            self.0.lock().unwrap().iter().map(|e| e.code).collect()
+        }
+    }
+
+    /// The output of `f` on a builder with an event handler, and the events.
+    fn with_events(
+        f: impl FnOnce(&mut FragmentBuilder<'_, Types>, &mut Writer<Vec<u8>>),
+    ) -> (String, Vec<EventCode>) {
+        let types = types();
+        let events = Events::default();
+        let mut builder = FragmentBuilder::new(&types).with_event_handler(Box::new(events.clone()));
+        let mut w = Writer::new(Vec::new());
+        f(&mut builder, &mut w);
+        (String::from_utf8(w.into_inner()).unwrap(), events.codes())
+    }
+
+    /// Java FragmentBuilder applyRule5_6: a short integer is read as far as
+    /// it goes, with a comment; no bytes is NaN.
+    #[test]
+    fn a_short_integer_is_read_with_a_comment() {
+        let (xml, codes) = with_events(|b, w| b.rule5_integer(4, false, &[0, 5], w).unwrap());
+        assert_eq!(
+            xml,
+            "5<!--Incorrect field length: expected 4 and parsed 2.-->"
+        );
+        assert_eq!(codes, [EventCode::ValueLengthMismatch]);
+        let (xml, _) = with_events(|b, w| b.rule5_integer(2, true, &[], w).unwrap());
+        assert_eq!(xml, "NaN<!--No data-->");
+        let (xml, codes) = with_events(|b, w| b.rule5_integer(1, true, &[0xff, 7], w).unwrap());
+        assert_eq!((xml.as_str(), codes.len()), ("-1", 0));
+    }
+
+    /// An unknown enumeration value is reported; Java's comment is lost when
+    /// it writes the text, so the output is the text alone.
+    #[test]
+    fn an_unknown_enumeration_value_is_reported() {
+        let (xml, codes) = with_events(|b, w| b.rule5_enumeration(&u8_enum(), &[7], w).unwrap());
+        assert_eq!(xml, "UNDEFINED");
+        assert_eq!(codes, [EventCode::UnknownEnumValue]);
+    }
+
+    #[test]
+    fn an_indirect_value_without_its_type_is_reported() {
+        let (xml, codes) = with_events(|b, w| {
+            b.rule5_indirect(&[0x42, 1, 2], w, &mut HashSet::new())
+                .unwrap()
+        });
+        assert_eq!(xml, "<!--Invalid IDAU-->");
+        assert_eq!(codes, [EventCode::InvalidIdau]);
+        // Big-endian, a type no dictionary has, a value.
+        let mut data = vec![0x42];
+        data.extend([0xee; 16]);
+        data.extend([0, 0]);
+        let (xml, codes) =
+            with_events(|b, w| b.rule5_indirect(&data, w, &mut HashSet::new()).unwrap());
+        assert!(
+            xml.starts_with("<!--No definition found for indirect type "),
+            "{xml}"
+        );
+        assert_eq!(codes, [EventCode::UnknownType]);
+    }
+
+    /// Invalid UTF-8 is replaced by U+FFFD, as Java's InputStreamReader does.
+    #[test]
+    fn invalid_utf8_is_replaced() {
+        assert_eq!(read_characters_utf8(b"a\xffb", true), "a\u{fffd}b");
     }
 
     fn time_xml(data: &[u8]) -> String {
