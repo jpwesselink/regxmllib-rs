@@ -143,6 +143,12 @@ fn raised_in(code: &str) -> Vec<String> {
         }
         let src = fs::read_to_string(&path).expect("read source");
         let src = src.split("#[cfg(test)]").next().unwrap_or_default();
+        // Code only: a comment that links to a code does not raise it.
+        let src: String = src
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let found = src.match_indices(&needle).any(|(i, _)| {
             !src[i + needle.len()..]
                 .chars()
