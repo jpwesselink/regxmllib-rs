@@ -301,11 +301,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             if ul_zero_version(item.key) == iuid_norm {
                 return None;
             }
-            match item.value.len() {
-                32 => Some(format_umid_bytes(&item.value)),
-                16 => Some(format_uuid_bytes(&item.value)),
-                _ => None,
-            }
+            self.uid_text(pd, &item.value)
         });
 
         // 7. Write start element.
@@ -347,6 +343,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                     &item.key.to_string(),
                     "property key not found in dictionary",
                 )?;
+                // The value of the dark property, as Java's FragmentBuilder
+                // keeps it: a comment in the group's element.
+                let comment = format!(
+                    "Unknown property\nKey: {}\nData: {}",
+                    key_text(&item.key),
+                    hex_bytes_compact(&item.value)
+                );
+                writer
+                    .write_event(Event::Comment(BytesText::from_escaped(comment)))
+                    .map_err(|e| FragmentError::Xml(e.to_string()))?;
             }
         }
 
@@ -405,6 +411,14 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let mut start = BytesStart::new(elem_name.clone());
         if ns != REGXML_NS {
             start.push_attribute((format!("xmlns:{prefix}").as_str(), ns.as_str()));
+        }
+        if !is_uuid_override
+            && ul_zero_version(pd.identification)
+                != ul_zero_version(Auid::from_bytes(BYTE_ORDER_UL))
+        {
+            for (k, v) in self.value_attrs(&type_def, data) {
+                start.push_attribute((k, v.as_str()));
+            }
         }
         // No reg:type attribute — not emitted per ST 2001-1 Java reference.
         // Special case: PrimaryPackage — handled via strong reference rule below.
@@ -545,14 +559,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
-        let text = if type_id.as_ul().map(Ul::as_bytes) == Some(&CHARACTER_TYPE_UL) {
-            read_characters_utf16be(data, false)
-        } else if type_id.as_ul().map(Ul::as_bytes) == Some(&CHAR_TYPE_UL) {
-            read_characters_ascii(data, false)
-        } else {
-            // UTF8Character or unknown → UTF-8
-            read_characters_utf8(data, false)
-        };
+        let text = character_text(type_id, data);
         writer
             .write_event(Event::Text(text_event(&text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))
@@ -566,14 +573,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
-        // Determine encoding from the element_type (character type).
-        let elem_ul = td.element_type.as_ul().map(Ul::as_bytes).copied();
-        let text = match elem_ul {
-            Some(b) if b == CHAR_TYPE_UL => read_characters_ascii(data, true),
-            Some(b) if b == UTF8_CHARACTER_TYPE_UL => read_characters_utf8(data, true),
-            // Default: UTF-16BE (covers CHARACTER_TYPE_UL and unknown)
-            _ => read_characters_utf16be(data, true),
-        };
+        let text = string_text(td, data);
         writer
             .write_event(Event::Text(text_event(&text)))
             .map_err(|e| FragmentError::Xml(e.to_string()))
@@ -603,6 +603,28 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             TIME_STAMP_TYPE_UL => self.rule5_record_timestamp(data, writer),
             VERSION_TYPE_UL => self.rule5_record_version(data, writer),
             _ => self.rule5_record_general(td, data, writer, visited),
+        }
+    }
+
+    /// The text of a unique-identifier property for `reg:uid`: the value as
+    /// its element writes it (Java's FragmentBuilder copies the element's
+    /// text), so an AUID is a UL or a UUID with its halves swapped back.
+    fn uid_text(&self, pd: &PropertyDefinition, value: &[u8]) -> Option<String> {
+        let record_id = match self.resolver.get_definition(&pd.property_type) {
+            Some(Definition::Type(TypeDefinition::Record(td))) => {
+                td.identification.as_ul().map(|u| *u.as_bytes())
+            }
+            _ => None,
+        };
+        match (record_id, value.len()) {
+            (Some(AUID_TYPE_UL), 16) => {
+                let mut b = [0u8; 16];
+                b.copy_from_slice(value);
+                Some(Auid::from_bytes(b).to_string())
+            }
+            (_, 32) => Some(format_umid_bytes(value)),
+            (_, 16) => Some(format_uuid_bytes(value)),
+            _ => None,
         }
     }
 
@@ -791,6 +813,9 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             if field_ns != REGXML_NS {
                 start.push_attribute((format!("xmlns:{field_prefix}").as_str(), field_ns.as_str()));
             }
+            for (k, v) in self.value_attrs(&field_td, slice) {
+                start.push_attribute((k, v.as_str()));
+            }
             writer
                 .write_event(Event::Start(start))
                 .map_err(|e| FragmentError::Xml(e.to_string()))?;
@@ -835,7 +860,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
 
     fn rule5_ext_enumeration(
         &self,
-        td: &regxml_dict::definition::ExtEnumTypeDef,
+        _td: &regxml_dict::definition::ExtEnumTypeDef,
         data: &[u8],
         writer: &mut Writer<impl Write>,
     ) -> Result<(), FragmentError> {
@@ -846,21 +871,16 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         let mut b = [0u8; 16];
         b.copy_from_slice(&data[..16]);
         let auid = Auid::from_bytes(b);
-        // 1. Check inline elements (rarely populated from register XMLs alone).
-        let auid_str = auid.to_string();
-        if let Some(e) = td
-            .elements
-            .iter()
-            .find(|e| e.name == auid_str || e.value.to_string() == auid_str)
-        {
-            return write_text(writer, &e.name);
-        }
-        // 2. Try the AuidNamer (populated from Labels.xml when provided).
+        // The value is the UL; its name, when the labels give one, follows as
+        // a comment (Java FragmentBuilder applyRule5_3: ST 2001-1 has no
+        // other place for it, and a symbol is not a valid value).
+        write_text(writer, &auid.to_string())?;
         if let Some(name) = self.auid_namer.as_ref().and_then(|n| n.name_of(&auid)) {
-            return write_text(writer, name);
+            writer
+                .write_event(Event::Comment(BytesText::new(name)))
+                .map_err(|e| FragmentError::Xml(e.to_string()))?;
         }
-        // 3. Fall back to the AUID URN string.
-        write_text(writer, &auid_str)
+        Ok(())
     }
 
     // ── Rule 5.4: FixedArray ──────────────────────────────────────────────────
@@ -909,6 +929,9 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
             if item_ns != REGXML_NS {
                 item_start
                     .push_attribute((format!("xmlns:{item_prefix}").as_str(), item_ns.as_str()));
+            }
+            for (k, v) in self.value_attrs(&elem_td, slice) {
+                item_start.push_attribute((k, v.as_str()));
             }
             writer
                 .write_event(Event::Start(item_start))
@@ -1002,6 +1025,9 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                         format!("xmlns:{item_prefix}").as_str(),
                         item_ns.as_str(),
                     ));
+                }
+                for (k, v) in self.value_attrs(&elem_td, slice) {
+                    item_start.push_attribute((k, v.as_str()));
                 }
                 writer
                     .write_event(Event::Start(item_start))
@@ -1156,6 +1182,25 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         if data.len() < 17 {
             return write_text(writer, &hex_bytes(data));
         }
+        let Some((type_def, value, little_endian)) = self.indirect_parts(data) else {
+            return write_text(writer, &hex_bytes(&data[17..]));
+        };
+
+        // For string types with little-endian byte order, decode as UTF-16LE.
+        if little_endian {
+            let base = find_base_definition(self.resolver, &type_def);
+            if matches!(base, TypeDefinition::String(_)) {
+                let text = read_characters_utf16le(value, true);
+                return write_text(writer, &text);
+            }
+        }
+
+        self.apply_rule5(&type_def, value, writer, visited)
+    }
+
+    /// The type, value and byte order (little-endian: true) of an Indirect
+    /// value (`data` at least 17 bytes); `None`: its type is not known.
+    fn indirect_parts<'d>(&self, data: &'d [u8]) -> Option<(TypeDefinition, &'d [u8], bool)> {
         let byte_order = data[0];
         let value = &data[17..];
 
@@ -1179,21 +1224,46 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         };
         let type_auid = Auid::from_bytes(type_bytes);
 
-        let type_def = match self.resolver.get_definition(&type_auid) {
-            Some(Definition::Type(td)) => td.clone(),
-            _ => return write_text(writer, &hex_bytes(value)),
-        };
-
-        // For string types with little-endian byte order, decode as UTF-16LE.
-        if byte_order == 0x4C {
-            let base = find_base_definition(self.resolver, &type_def);
-            if matches!(base, TypeDefinition::String(_)) {
-                let text = read_characters_utf16le(value, true);
-                return write_text(writer, &text);
-            }
+        match self.resolver.get_definition(&type_auid) {
+            Some(Definition::Type(td)) => Some((td.clone(), value, byte_order == 0x4C)),
+            _ => None,
         }
+    }
 
-        self.apply_rule5(&type_def, value, writer, visited)
+    /// The attributes the element of a value of type `td` carries, as
+    /// Java's FragmentBuilder sets them: `reg:actualType` on an Indirect
+    /// value (the symbol of its type), `reg:escape="true"` on text with
+    /// characters escaped as `$#x…;` (ST 2001-1 §8.2.4).
+    fn value_attrs(&self, td: &TypeDefinition, data: &[u8]) -> Vec<(&'static str, String)> {
+        let escape = |text: String| {
+            if text.contains("$#x") {
+                vec![("reg:escape", "true".to_owned())]
+            } else {
+                Vec::new()
+            }
+        };
+        match find_base_definition(self.resolver, td) {
+            TypeDefinition::Character(d) => escape(character_text(&d.identification, data)),
+            TypeDefinition::String(d) => escape(string_text(&d, data)),
+            TypeDefinition::Indirect(_) if data.len() >= 17 => {
+                let Some((t, value, little_endian)) = self.indirect_parts(data) else {
+                    return Vec::new();
+                };
+                let mut attrs = vec![("reg:actualType", t.symbol().to_owned())];
+                let inner = if little_endian
+                    && matches!(
+                        find_base_definition(self.resolver, &t),
+                        TypeDefinition::String(_)
+                    ) {
+                    escape(read_characters_utf16le(value, true))
+                } else {
+                    self.value_attrs(&t, value)
+                };
+                attrs.extend(inner.into_iter().filter(|(k, _)| *k == "reg:escape"));
+                attrs
+            }
+            _ => Vec::new(),
+        }
     }
 
     // ── Rule 5.7: Opaque ──────────────────────────────────────────────────────
@@ -1411,31 +1481,62 @@ fn hex_bytes(data: &[u8]) -> String {
 }
 
 /// Hex-encode all bytes without separators (used for raw byte arrays such as DataValue).
+/// A local set key as Java's AUID writes it: a key whose first bit is set
+/// is a UUID (stored with its halves swapped), whatever variant the primer
+/// lookup gave it.
+fn key_text(key: &Auid) -> String {
+    match key {
+        Auid::Ul(ul) => Auid::from_bytes(*ul.as_bytes()).to_string(),
+        other => other.to_string(),
+    }
+}
+
 fn hex_bytes_compact(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Apply ST 2001-1 §8.2.4 escape: C0/C1 control chars → `$#xH;`
-///
-/// The hex digits are lowercase with no leading zeros, matching the Java
-/// reference implementation (e.g. `$#x1;` for U+0001, not `$#x0001;`).
+/// Apply ST 2001-1 §8.2.4 escape: a character outside the set XML text
+/// can carry as is becomes `$#xH;`, `$` included so that the escape reads
+/// back unambiguously. The set is that of the Java reference (TAB, LF,
+/// U+0020–U+0023 and from U+0025 up); hex digits lowercase without leading
+/// zeros (`$#x1;`).
 fn st2001_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
         let c = ch as u32;
-        if (c < 0x20 && c != 0x09 && c != 0x0A && c != 0x0D)
-            || (0x7F..=0x9F).contains(&c)
-            || c == 0x00
-        {
-            out.push_str(&format!("$#x{c:x};"));
-        } else {
+        if c == 0x09 || c == 0x0A || (0x20..=0x23).contains(&c) || c >= 0x25 {
             out.push(ch);
+        } else {
+            out.push_str(&format!("$#x{c:x};"));
         }
     }
     out
 }
 
-/// Read UTF-16BE bytes as a string, optionally stripping null terminators.
+/// The text of a Character value of type `type_id`.
+fn character_text(type_id: &Auid, data: &[u8]) -> String {
+    if type_id.as_ul().map(Ul::as_bytes) == Some(&CHARACTER_TYPE_UL) {
+        read_characters_utf16be(data, false)
+    } else if type_id.as_ul().map(Ul::as_bytes) == Some(&CHAR_TYPE_UL) {
+        read_characters_ascii(data, false)
+    } else {
+        // UTF8Character or unknown → UTF-8
+        read_characters_utf8(data, false)
+    }
+}
+
+/// The text of a String value of type `td`.
+fn string_text(td: &regxml_dict::definition::StringTypeDef, data: &[u8]) -> String {
+    match td.element_type.as_ul().map(Ul::as_bytes).copied() {
+        Some(b) if b == CHAR_TYPE_UL => read_characters_ascii(data, true),
+        Some(b) if b == UTF8_CHARACTER_TYPE_UL => read_characters_utf8(data, true),
+        // Default: UTF-16BE (covers CHARACTER_TYPE_UL and unknown)
+        _ => read_characters_utf16be(data, true),
+    }
+}
+
+/// Read UTF-16BE bytes as a string; `strip_nul`: the text ends at the first
+/// NUL, as in the Java reference.
 fn read_characters_utf16be(data: &[u8], strip_nul: bool) -> String {
     if data.len() % 2 != 0 {
         return hex_bytes(data);
@@ -1445,7 +1546,7 @@ fn read_characters_utf16be(data: &[u8], strip_nul: bool) -> String {
         return hex_bytes(data);
     }
     let s = if strip_nul {
-        decoded.trim_end_matches('\0').to_owned()
+        decoded.split('\0').next().unwrap_or_default().to_owned()
     } else {
         decoded.into_owned()
     };
@@ -1461,7 +1562,7 @@ fn read_characters_utf16le(data: &[u8], strip_nul: bool) -> String {
         return hex_bytes(data);
     }
     let s = if strip_nul {
-        decoded.trim_end_matches('\0').to_owned()
+        decoded.split('\0').next().unwrap_or_default().to_owned()
     } else {
         decoded.into_owned()
     };
@@ -1482,7 +1583,7 @@ fn read_characters_ascii(data: &[u8], strip_nul: bool) -> String {
 fn read_characters_utf8(data: &[u8], strip_nul: bool) -> String {
     let s = std::str::from_utf8(data).unwrap_or("");
     let s = if strip_nul {
-        s.trim_end_matches('\0')
+        s.split('\0').next().unwrap_or_default()
     } else {
         s
     };
