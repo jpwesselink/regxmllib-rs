@@ -77,7 +77,7 @@ regxmllib-rs RegXMLDump \
 
 Options:
 - `-d` — register XML directory or individual files (Elements.xml, Groups.xml, Types.xml); optional, defaults to the built-in registers
-- `-l` — SMPTE Labels register XML for ExtendibleEnumeration symbol resolution; optional, defaults to the built-in Labels register
+- `-l` — SMPTE Labels register XML; the name of each ExtendibleEnumeration value goes in a comment after its UL, as in the Java tool. Optional, defaults to the built-in Labels register
 - `-i` — input MXF file
 - `-o` — output file (default: stdout)
 - `-header` / `-footer` / `-auto` — partition selection (required)
@@ -117,7 +117,7 @@ cargo fmt --all -- --check
 
 ### Golden-file tests
 
-The integration test suite (`crates/regxmllib-cli/tests/mxf_to_regxml.rs`) converts 8 MXF files and compares the output leaf-by-leaf against Java reference RegXML. Comparison is semantic — namespace prefix differences do not cause failures.
+The integration test suite (`crates/regxmllib-cli/tests/mxf_to_regxml.rs`) converts 8 MXF files and compares the output with the Java reference RegXML: elements, attributes, text and comments. Namespace prefixes may differ. A second test converts them with the Labels register and checks that only the label comments are added.
 
 ```bash
 cargo test -p regxmllib-cli --test mxf_to_regxml

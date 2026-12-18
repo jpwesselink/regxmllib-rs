@@ -2,86 +2,170 @@
 //! Each test converts an MXF file and compares the output leaf-by-leaf against
 //! the Java reference RegXML output.
 //!
-//! Comparison is semantic (Clark notation `{ns}localname`, trimmed text) so
-//! namespace prefix differences (ns1/ns2 vs r0/r1) do not cause false failures.
+//! Elements, attributes, text and comments are compared (see [`Node`]);
+//! namespace prefixes (ns1/ns2 vs r0/r1) do not matter.
 
 use std::{fs::File, io::BufReader, path::PathBuf};
 
 use regxml::{MxfFragmentBuilder, MxfFragmentOptions};
 use regxml_dict::importer::import_registers;
 
-// ── XML semantic comparison helpers ─────────────────────────────────────────
+// ── XML comparison ───────────────────────────────────────────────────────────
 
-/// A flattened view of an XML document: a sequence of (clark_tag, trimmed_text) pairs.
-/// Only leaf text nodes are included.
+/// One node of a RegXML document, as compared: names in Clark notation
+/// (`{ns}local`), so prefixes do not matter; attributes sorted, namespace
+/// declarations left out; text exact (references resolved), whitespace
+/// between elements left out; comments kept, except the five of the
+/// prologue (Created, From, Partition, By, See), which name the run.
 #[derive(Debug, PartialEq)]
-struct XmlLeaf {
-    tag: String,
-    text: String,
+enum Node {
+    Start(String, Vec<(String, String)>),
+    Text(String),
+    Comment(String),
+    End,
 }
 
-/// Parse XML bytes into a flat list of leaves, discarding attribute order and
-/// namespace prefixes so the comparison is purely structural.
-fn flatten_xml(xml: &[u8]) -> Vec<XmlLeaf> {
-    use quick_xml::{events::Event, name::ResolveResult, NsReader};
+fn clark(ns: quick_xml::name::ResolveResult, local: &str) -> String {
+    use quick_xml::name::ResolveResult;
+    match ns {
+        ResolveResult::Bound(n) => format!("{{{}}}{local}", n.as_ref()),
+        _ => local.to_owned(),
+    }
+}
+
+fn nodes(xml: &[u8]) -> Vec<Node> {
+    use quick_xml::{events::Event, NsReader};
 
     let mut reader = NsReader::from_reader(xml);
-
-    let mut leaves = Vec::new();
-    let mut tag_stack: Vec<String> = Vec::new();
-    // The escaped text of the current element. The reader reports entity
-    // and character references (`&amp;`, `&#NNN;`) as their own events
-    // between text events, so the pieces are joined and unescaped once
-    // the element's text ends, before comparing, so that different
-    // serialisation choices (`"` vs `&quot;`) do not cause false mismatches.
+    let mut out = Vec::new();
+    // Text, CDATA and references between two tags, unescaped once complete.
     let mut text = String::new();
-    let flush = |text: &mut String, tag_stack: &[String], leaves: &mut Vec<XmlLeaf>| {
-        let unescaped = quick_xml::escape::unescape(text)
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default();
-        if !unescaped.is_empty() {
-            if let Some(tag) = tag_stack.last().cloned() {
-                leaves.push(XmlLeaf {
-                    tag,
-                    text: unescaped,
-                });
-            }
+    let flush = |text: &mut String, out: &mut Vec<Node>| {
+        if !text.trim().is_empty() {
+            let t = quick_xml::escape::unescape(text)
+                .unwrap_or_else(|e| panic!("bad reference in {text:?}: {e}"))
+                .into_owned();
+            out.push(Node::Text(t));
         }
         text.clear();
     };
-
+    let mut seen_root = false;
     loop {
-        match reader.read_resolved_event() {
-            Ok((ns, Event::Start(e))) => {
-                flush(&mut text, &tag_stack, &mut leaves);
-                let ns_str = match ns {
-                    ResolveResult::Bound(n) => n.into_inner().to_owned(),
-                    _ => String::new(),
+        let (ns, event) = reader.read_resolved_event().expect("well-formed XML");
+        match event {
+            Event::Start(_) | Event::Empty(_) => {
+                flush(&mut text, &mut out);
+                seen_root = true;
+                let (e, empty) = match &event {
+                    Event::Start(e) => (e, false),
+                    Event::Empty(e) => (e, true),
+                    _ => unreachable!(),
                 };
-                let local = e.local_name().into_inner().to_owned();
-                let clark = if ns_str.is_empty() {
-                    local
-                } else {
-                    format!("{{{ns_str}}}{local}")
-                };
-                tag_stack.push(clark);
+                let name = clark(ns, e.local_name().as_ref());
+                let mut attrs: Vec<(String, String)> = e
+                    .attributes()
+                    .map(|a| a.expect("attribute"))
+                    .filter(|a| {
+                        let k: &str = a.key.as_ref();
+                        k != "xmlns" && !k.starts_with("xmlns:")
+                    })
+                    .map(|a| {
+                        let (ans, local) = reader.resolver().resolve_attribute(a.key);
+                        let value = a
+                            .normalized_value(quick_xml::XmlVersion::Explicit1_0)
+                            .expect("attribute value")
+                            .into_owned();
+                        (clark(ans, local.as_ref()), value)
+                    })
+                    .collect();
+                attrs.sort();
+                out.push(Node::Start(name, attrs));
+                if empty {
+                    out.push(Node::End);
+                }
             }
-            Ok((_, Event::Text(t))) => text.push_str(&t.into_inner()),
-            Ok((_, Event::GeneralRef(r))) => {
+            Event::End(_) => {
+                flush(&mut text, &mut out);
+                out.push(Node::End);
+            }
+            Event::Text(t) => text.push_str(&t.into_inner()),
+            Event::CData(t) => text.push_str(&quick_xml::escape::escape(t.into_inner().as_ref())),
+            Event::GeneralRef(r) => {
                 text.push('&');
                 text.push_str(&r.into_inner());
                 text.push(';');
             }
-            Ok((_, Event::End(_))) => {
-                flush(&mut text, &tag_stack, &mut leaves);
-                tag_stack.pop();
+            Event::Comment(c) => {
+                flush(&mut text, &mut out);
+                if seen_root {
+                    out.push(Node::Comment(c.into_inner().into_owned()));
+                }
             }
-            Ok((_, Event::Eof)) => break,
-            Ok(_) => {}
-            Err(e) => panic!("XML parse error: {e}"),
+            Event::Eof => break,
+            _ => {}
         }
     }
-    leaves
+    out
+}
+
+/// The path of open elements before node `i`, for messages.
+fn path_at(ns: &[Node], i: usize) -> String {
+    let mut stack: Vec<&str> = Vec::new();
+    for n in &ns[..i.min(ns.len())] {
+        match n {
+            Node::Start(name, _) => stack.push(name.rsplit('}').next().unwrap_or(name)),
+            Node::End => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    stack.join("/")
+}
+
+/// The differences between our output and the golden: the nodes only one
+/// of them has, by a longest common subsequence, so that one missing node
+/// is one difference and not a shift of everything after it.
+fn differences(ours: &[Node], golden: &[Node]) -> Vec<String> {
+    const MAX: usize = 40;
+    let (n, m) = (golden.len(), ours.len());
+    // lcs[i][j]: length of the LCS of golden[i..] and ours[j..].
+    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if golden[i] == ours[j] {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let mut diffs = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while (i < n || j < m) && diffs.len() < MAX {
+        if i < n && j < m && golden[i] == ours[j] {
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || lcs[i][j + 1] >= lcs[i + 1][j]) {
+            diffs.push(format!(
+                "only ours,   at {}: {:?}",
+                path_at(ours, j),
+                ours[j]
+            ));
+            j += 1;
+        } else {
+            diffs.push(format!(
+                "only golden, at {}: {:?}",
+                path_at(golden, i),
+                golden[i]
+            ));
+            i += 1;
+        }
+    }
+    if diffs.len() == MAX {
+        diffs.push("…".into());
+    }
+    diffs
 }
 
 // ── Shared test infrastructure ───────────────────────────────────────────────
@@ -123,43 +207,12 @@ fn run_golden(mxf_name: &str) {
 
     let golden_bytes = read_bytes(&format!("test-regxml/{mxf_name}.xml"));
 
-    let ours = flatten_xml(&xml_output);
-    let golden = flatten_xml(&golden_bytes);
-
-    let len = ours.len().max(golden.len());
-    let mut mismatches = Vec::new();
-    for i in 0..len {
-        match (ours.get(i), golden.get(i)) {
-            (Some(o), Some(g)) if o == g => {}
-            (Some(o), Some(g)) => {
-                mismatches.push(format!(
-                    "leaf {i}:\n  golden: {} = '{}'\n  ours:   {} = '{}'",
-                    g.tag, g.text, o.tag, o.text
-                ));
-            }
-            (None, Some(g)) => {
-                mismatches.push(format!(
-                    "leaf {i}: golden has extra: {} = '{}'",
-                    g.tag, g.text
-                ));
-            }
-            (Some(o), None) => {
-                mismatches.push(format!(
-                    "leaf {i}: ours has extra: {} = '{}'",
-                    o.tag, o.text
-                ));
-            }
-            (None, None) => unreachable!(),
-        }
-    }
-
-    if !mismatches.is_empty() {
-        panic!(
-            "{mxf_name}: {} leaf mismatch(es) vs golden:\n{}",
-            mismatches.len(),
-            mismatches.join("\n")
-        );
-    }
+    let diffs = differences(&nodes(&xml_output), &nodes(&golden_bytes));
+    assert!(
+        diffs.is_empty(),
+        "{mxf_name}: output differs from the Java reference:\n{}",
+        diffs.join("\n")
+    );
 }
 
 // ── Golden-file tests ────────────────────────────────────────────────────────
@@ -202,4 +255,60 @@ fn golden_video1() {
 #[test]
 fn golden_video2() {
     run_golden("video2");
+}
+
+// ── With the SMPTE labels ────────────────────────────────────────────────────
+
+/// With the labels register loaded (as the CLI does by default), the
+/// output is the Java reference plus the name of each Extendible
+/// Enumeration value as a comment after it: the value stays the UL (Java
+/// FragmentBuilder applyRule5_3).
+fn run_with_labels(mxf_name: &str) -> usize {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{mxf_name}-labels.xml"));
+    regxmllib_cli::run_regxml_dump(
+        &[],
+        &[],
+        &resources().join(format!("test-mxf/{mxf_name}.mxf")),
+        Some(&out),
+        regxml::PartitionTarget::default(),
+        regxml::RootMode::default(),
+    )
+    .unwrap();
+    let ours = nodes(&std::fs::read(&out).unwrap());
+    let golden = nodes(&read_bytes(&format!("test-regxml/{mxf_name}.xml")));
+
+    let is_label = |n: &Node| matches!(n, Node::Comment(c) if !c.starts_with("Unknown property"));
+    let labels = ours.iter().filter(|n| is_label(n)).count();
+    for (i, n) in ours.iter().enumerate() {
+        if is_label(n) {
+            assert!(
+                matches!(ours.get(i - 1), Some(Node::Text(t)) if t.starts_with("urn:smpte:ul:")),
+                "{mxf_name}: label {n:?} does not follow a UL"
+            );
+        }
+    }
+    let without: Vec<Node> = ours.into_iter().filter(|n| !is_label(n)).collect();
+    let diffs = differences(&without, &golden);
+    assert!(
+        diffs.is_empty(),
+        "{mxf_name}: with labels, output differs from the Java reference:\n{}",
+        diffs.join("\n")
+    );
+    labels
+}
+
+#[test]
+fn labels_name_extendible_enumeration_values_in_comments() {
+    let names = [
+        "audio1",
+        "audio2",
+        "class14",
+        "escape-chars",
+        "indirect",
+        "utf8_embedded_text",
+        "video1",
+        "video2",
+    ];
+    let labels: usize = names.iter().map(|n| run_with_labels(n)).sum();
+    assert!(labels > 0, "no Extendible Enumeration value named");
 }
