@@ -7,7 +7,8 @@ pub enum EventSeverity {
     Fatal,
 }
 
-/// Identifies the type of anomaly detected during fragment building.
+/// Identifies the type of anomaly detected during fragment building: the
+/// codes of Java regxmllib's FragmentBuilder and MXFFragmentBuilder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventCode {
     UnknownGroup,
@@ -15,10 +16,37 @@ pub enum EventCode {
     VersionByteMismatch,
     UnexpectedDefinition,
     CircularStrongReference,
+    UnexpectedByteOrder,
+    UnknownType,
+    MissingUnique,
+    MissingPrimaryPackage,
+    ValueLengthMismatch,
+    UnsupportedCharType,
+    UnsupportedEnumType,
+    UnknownEnumValue,
+    InvalidIdau,
+    InvalidIntegerValue,
+    UnsupportedStringType,
+    InvalidStrongReferenceType,
+    StrongReferenceNotFound,
     MissingRootObject,
     MissingPartitionPack,
     MissingPrimerPack,
     MalformedSet,
+}
+
+impl EventCode {
+    /// The severity Java regxmllib gives the code.
+    pub fn severity(self) -> EventSeverity {
+        match self {
+            EventCode::UnknownGroup | EventCode::UnknownProperty => EventSeverity::Info,
+            EventCode::VersionByteMismatch => EventSeverity::Warn,
+            EventCode::MissingRootObject
+            | EventCode::MissingPartitionPack
+            | EventCode::MissingPrimerPack => EventSeverity::Fatal,
+            _ => EventSeverity::Error,
+        }
+    }
 }
 
 /// An event emitted by [`super::FragmentBuilder`] during processing.

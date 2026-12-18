@@ -4,6 +4,7 @@ use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use regxml::{
+    event::{EventHandler, EventHandlerDecision, EventSeverity, FragmentEvent},
     AuidNamer, MxfFragmentBuilder, MxfFragmentOptions, PartitionTarget, RootMode, XmlSchemaBuilder,
 };
 use regxml_dict::{
@@ -99,6 +100,32 @@ impl DefinitionResolver for Dictionaries {
     }
 }
 
+// ── Events ────────────────────────────────────────────────────────────────────
+
+/// Logs each event of the conversion at its severity and goes on, as Java
+/// RegXMLDump does (a fatal event stops the conversion with an error).
+struct LogEvents;
+
+impl EventHandler for LogEvents {
+    fn handle(&mut self, e: &FragmentEvent) -> EventHandlerDecision {
+        let at = if e.location.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", e.location)
+        };
+        match e.severity {
+            EventSeverity::Info => tracing::info!("{:?}: {}{at}", e.code, e.reason),
+            EventSeverity::Warn => tracing::warn!("{:?}: {}{at}", e.code, e.reason),
+            EventSeverity::Error => tracing::error!("{:?}: {}{at}", e.code, e.reason),
+            EventSeverity::Fatal => {
+                tracing::error!("{:?}: {}{at}", e.code, e.reason);
+                return EventHandlerDecision::Abort;
+            }
+        }
+        EventHandlerDecision::Continue
+    }
+}
+
 // ── Path helpers ──────────────────────────────────────────────────────────────
 
 /// Resolve an output path: if `path` is an existing directory, append
@@ -183,7 +210,7 @@ pub fn run_regxml_dump(
     let options = MxfFragmentOptions {
         partition,
         root_mode,
-        event_handler: None,
+        event_handler: Some(Box::new(LogEvents)),
         auid_namer,
     };
 

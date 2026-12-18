@@ -83,6 +83,8 @@ Options:
 - `-header` / `-footer` / `-auto` — partition selection (default `-header`, as in Java)
 - `-all` / `-ed` — full Preface tree or EssenceDescriptor only (default `-all`, as in Java)
 
+What the conversion runs into (an unknown group or property, a value of the wrong length, a missing strong reference target, …) is logged to stderr with Java's event codes and severities, from INFO up (`RUST_LOG` overrides). Where Java keeps a note in the output, the RegXML has the same comment.
+
 ### XMLRegistersToDict — Convert SMPTE registers to metadictionary
 
 ```bash
