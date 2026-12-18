@@ -9,6 +9,7 @@
 - [Differences from Java regxmllib](/regxmllib-rs/beta/explanation/java-differences.md): Where regxmllib-rs output and behaviour differ from the Java reference implementation, and why.
 - [Built-in registers](/regxmllib-rs/beta/explanation/registers.md): Which SMPTE registers are compiled into regxmllib-rs, and what that means for the output.
 - [What RegXML is](/regxmllib-rs/beta/explanation/regxml.md): How SMPTE ST 2001-1 maps the binary metadata of MXF files to XML.
+- [Why Rust](/regxmllib-rs/beta/explanation/why-rust.md): What writing RegXML in Rust gives you, and what it doesn't.
 - [Embed the crates in Rust](/regxmllib-rs/beta/how-to/embed.md): Use the regxmllib-rs crates in a Rust program, from a full conversion to reading partition packs.
 - [Dump only the EssenceDescriptor](/regxmllib-rs/beta/how-to/essence-descriptor.md): Write the RegXML of a file's essence descriptor instead of the whole Preface tree.
 - [Read the events](/regxmllib-rs/beta/how-to/events.md): See what the conversion runs into, filter it on the command line, and handle it from Rust.
