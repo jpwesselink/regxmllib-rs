@@ -100,6 +100,8 @@ regxmllib-rs XMLRegistersToDict \
 
 Writes `metadict.xml` into the output directory.
 
+The file does not yet follow the metadictionary schema of ST 2001-1 (document element ST 2001-1a): its SchemeID and SchemeURI are empty, because it holds the definitions of every namespace, and it has the 6-byte integer type `UInt48`, which the schema does not allow.
+
 ### GenerateDictionaryXMLSchema — Generate XML Schemas from metadictionaries
 
 ```bash
@@ -111,17 +113,21 @@ regxmllib-rs GenerateDictionaryXMLSchema \
 Writes into the output directory, as the Java tool does:
 
 - one XSD per metadictionary (namespace), named after the namespace URI, e.g. `www-smpte-ra-org-reg-335-2012.xsd`, made with the model mapping rules of ST 2001-1 (Rules 4–6);
-- `reg.xsd`, the baseline schema (Rules 1–2), in the baseline namespace this crate's RegXML uses, `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`;
+- `reg.xsd`, the baseline schema (Rules 1–2), in the baseline namespace this crate's RegXML uses, `http://www.smpte-ra.org/schemas/2001-1b/2013/baseline`. It is written from the schema fragments of ST 2001-1 clause 9, not taken from Java; a comment at its top lists where it departs from them. ST 2001-1 gives the baseline namespace no fixed name (it is the SchemeURI of the baseline metadictionary), so this name is regxmllib-rs's own;
+- `st2001-1a-2013.xsd`, the metadictionary schema of ST 2001-1 Annex A as SMPTE publishes it, which `reg.xsd` includes (Rule 1);
 - `include.xsd`, which imports all of them. Validate RegXML against this one.
 
 `-d` takes metadictionaries, or SMPTE registers, which are split by namespace; without `-d` the built-in registers are used. The output directory must exist.
+
+Metadictionaries given with `-d`, here and to `RegXMLDump`, are checked against the metadictionary schema of ST 2001-1 (document elements ST 2001-1a and ST 2001-1b). A violation is logged as a warning and the metadictionary is used all the same.
 
 The schemas differ from Java's in a few places:
 
 - Rule 6.5 (Indirect) has mixed content and `processContents="skip"`, as ST 2001-1 gives it. Java leaves both out, so its schema rejects an Indirect value that is text.
 - `reg:uid` is required of a class only if its unique identifier property is required. If that property is optional, `reg:uid` is optional too, because an object without the property has no value for it.
 - Integer types of a size other than 1, 2, 4 or 8 bytes (`UInt48` in the current registers) get a range check. Java does not know these types.
-- `PackageIDType` in `reg.xsd` has no leading space in its pattern.
+- `PackageIDType` and `HexByteArrayType` in `reg.xsd` have no leading space in their patterns, which ST 2001-1 prints and Java keeps for `PackageIDType`.
+- `reg.xsd` includes the metadictionary schema, as Rule 1 asks, so an extension metadictionary can be written as `reg:Extension`. Java's leaves the include out.
 - Definitions are written in order of symbol, so the output does not depend on hash order. There is no `Created:` date comment.
 
 Against these schemas, 6 of the 8 golden RegXML files in `resources/test-regxml/` are valid. The other two are invalid because of their content:

@@ -10,11 +10,12 @@ use regxml::{
     event::{EventHandler, EventHandlerDecision, EventSeverity, FragmentEvent},
     include_schema, schema_file_name, AuidNamer, MxfFragmentBuilder, MxfFragmentOptions,
     PartitionTarget, RootMode, XmlSchemaBuilder, BASELINE_SCHEMA, BASELINE_SCHEMA_FILE,
-    INCLUDE_SCHEMA_FILE,
+    INCLUDE_SCHEMA_FILE, METADICT_SCHEMA, METADICT_SCHEMA_FILE,
 };
 use regxml_dict::{
-    importer::import_registers, meta_dictionary::is_metadictionary, ClassDefinition, Definition,
-    DefinitionResolver, LabelsRegister, MetaDictionary, MetaDictionaryCollection,
+    importer::import_registers, meta_dictionary::is_metadictionary,
+    schema::validate_metadictionary, ClassDefinition, Definition, DefinitionResolver,
+    LabelsRegister, MetaDictionary, MetaDictionaryCollection,
 };
 use smpte_types::Auid;
 
@@ -53,6 +54,7 @@ impl Dictionaries {
         if metadicts.iter().all(|m| *m) {
             let mut coll = MetaDictionaryCollection::new();
             for (path, bytes) in paths.iter().zip(xml) {
+                warn_nonconforming(path, bytes);
                 let dict = MetaDictionary::from_xml(bytes)
                     .with_context(|| format!("reading metadictionary {path:?}"))?;
                 coll.add(dict)
@@ -81,6 +83,33 @@ impl Dictionaries {
             tracing::debug!(defs = dict.definition_count(), "registers loaded");
             Ok(Dictionaries::Registers(dict))
         }
+    }
+}
+
+/// At most this many violations of one metadictionary are logged.
+const MAX_LOGGED_VIOLATIONS: usize = 10;
+
+/// Log, as warnings, where the metadictionary `xml` read from `path` does
+/// not follow the metadictionary schema of ST 2001-1 (document elements
+/// ST 2001-1a and ST 2001-1b). It is read all the same.
+fn warn_nonconforming(path: &Path, xml: &[u8]) {
+    let text = String::from_utf8_lossy(xml);
+    let violations = match validate_metadictionary(&text) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("{}: not checked against ST 2001-1a: {e}", path.display());
+            return;
+        }
+    };
+    for v in violations.iter().take(MAX_LOGGED_VIOLATIONS) {
+        tracing::warn!("{}: does not conform to ST 2001-1a: {v}", path.display());
+    }
+    if violations.len() > MAX_LOGGED_VIOLATIONS {
+        tracing::warn!(
+            "{}: {} more violations of ST 2001-1a",
+            path.display(),
+            violations.len() - MAX_LOGGED_VIOLATIONS
+        );
     }
 }
 
@@ -332,7 +361,8 @@ fn load_dictionaries_by_namespace(dict_paths: &[PathBuf]) -> Result<MetaDictiona
 /// Generate the XML Schemas of the dictionaries given with `-d` (or of the
 /// embedded SMPTE registers if none) into the directory `output`, as Java
 /// regxmllib's `GenerateDictionaryXMLSchema`: one XSD per namespace, named
-/// after its URI, `reg.xsd` (the baseline schema) and `include.xsd`
+/// after its URI, `reg.xsd` (the baseline schema), `st2001-1a-2013.xsd`
+/// (the metadictionary schema, which `reg.xsd` includes) and `include.xsd`
 /// (which imports all of them). Registers are split by namespace first.
 pub fn run_gen_dict_xsd(dict_paths: &[PathBuf], output: &Path) -> Result<()> {
     if !output.is_dir() {
@@ -340,8 +370,13 @@ pub fn run_gen_dict_xsd(dict_paths: &[PathBuf], output: &Path) -> Result<()> {
     }
     let dicts = load_dictionaries_by_namespace(dict_paths)?;
 
-    std::fs::write(output.join(BASELINE_SCHEMA_FILE), BASELINE_SCHEMA)
-        .with_context(|| format!("writing {BASELINE_SCHEMA_FILE} in {output:?}"))?;
+    for (file, text) in [
+        (BASELINE_SCHEMA_FILE, BASELINE_SCHEMA),
+        (METADICT_SCHEMA_FILE, METADICT_SCHEMA),
+    ] {
+        std::fs::write(output.join(file), text)
+            .with_context(|| format!("writing {file} in {output:?}"))?;
+    }
 
     let mut builder = XmlSchemaBuilder::new(&dicts).with_event_handler(Box::new(LogEvents));
     let mut written: Vec<(String, String)> = Vec::new();
@@ -373,7 +408,8 @@ pub fn run_gen_dict_xsd(dict_paths: &[PathBuf], output: &Path) -> Result<()> {
         .with_context(|| format!("writing {INCLUDE_SCHEMA_FILE} in {output:?}"))?;
 
     eprintln!(
-        "Wrote {} schema(s), {BASELINE_SCHEMA_FILE} and {INCLUDE_SCHEMA_FILE} to {output:?}",
+        "Wrote {} schema(s), {BASELINE_SCHEMA_FILE}, {METADICT_SCHEMA_FILE} and \
+         {INCLUDE_SCHEMA_FILE} to {output:?}",
         written.len()
     );
     Ok(())

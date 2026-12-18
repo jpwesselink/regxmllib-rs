@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  elementFormDefault="qualified" attributeFormDefault="unqualified"
+  targetNamespace="http://www.smpte-ra.org/schemas/2001-1b/2013/metadict"
+  xmlns:tns="http://www.smpte-ra.org/schemas/2001-1b/2013/metadict">
+  
+  <xs:include schemaLocation="st2001-1a-2013.xsd" />
+
+  <xs:element name="Baseline">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="tns:mBaselineType">
+          <xs:attribute name="rootElement" type="xs:NCName" use="required"/>
+          <xs:attribute name="rootObject" type="xs:NCName" use="required"/>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+  
+</xs:schema>

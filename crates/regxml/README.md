@@ -12,8 +12,9 @@ Schemas that RegXML is validated against.
   (properties) and Rule 5 (property values, Rules 5.1 to 5.15).
 - `XmlSchemaBuilder` makes one XSD per metadictionary with the model mapping
   rules of ST 2001-1 §9; `BASELINE_SCHEMA` is the baseline schema `reg.xsd`
-  (Rules 1 and 2) and `include_schema` writes the `include.xsd` that imports
-  them all.
+  (Rules 1 and 2, written from the schema fragments of the standard), which
+  includes the metadictionary schema `METADICT_SCHEMA`, and `include_schema`
+  writes the `include.xsd` that imports them all.
 
 What the conversion runs into (an unknown set or property, a value of the
 wrong length, a missing strong reference target) is reported to an

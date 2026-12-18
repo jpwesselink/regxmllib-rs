@@ -17,6 +17,10 @@ name the values of extendible enumerations.
 A metadictionary can also be written back out (`MetaDictionary::to_xml`) or
 split into one dictionary per namespace (`MetaDictionary::split_by_namespace`).
 
+`schema` has the metadictionary schemas SMPTE publishes with ST 2001-1
+(document elements ST 2001-1a and ST 2001-1b, unchanged), and
+`schema::validate_metadictionary` checks a metadictionary against them.
+
 This crate is part of [regxmllib-rs](https://github.com/jpwesselink/regxmllib-rs),
 a Rust port of [sandflow/regxmllib](https://github.com/sandflow/regxmllib) by
 Pierre-Anthony Lemieux. API documentation is on

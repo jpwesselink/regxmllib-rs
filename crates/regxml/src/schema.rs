@@ -5,7 +5,8 @@
 //! that is per namespace. Definitions of one dictionary may refer to
 //! definitions of another, as long as the resolver given to the builder
 //! knows them; the XSD then imports that namespace. The XSDs rely on the
-//! baseline schema [`BASELINE_SCHEMA`] (`reg.xsd`, Rules 1–2), and
+//! baseline schema [`BASELINE_SCHEMA`] (`reg.xsd`, Rules 1–2), which
+//! includes the metadictionary schema [`METADICT_SCHEMA`], and
 //! [`include_schema`] writes the `include.xsd` that imports them all.
 
 use std::collections::HashSet;
@@ -35,13 +36,24 @@ use crate::{
 
 const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+/// Where the XLink schema is. ST 2001-1 Rule 2 names a copy at
+/// `http://www.loc.gov/standards/mets/xlink.xsd`, which now redirects to
+/// https; xmllint does not follow that, and fetches the W3C one.
 const XLINK_LOC: &str = "http://www.w3.org/1999/xlink.xsd";
 
 /// The baseline schema (`reg.xsd`): the data types and global attributes
-/// of the `reg:` namespace (ST 2001-1 Rules 1 and 2), which every XSD
-/// made by [`XmlSchemaBuilder`] refers to. Java regxmllib's `reg.xsd`,
-/// in the baseline namespace this crate writes ([`REGXML_NS`]).
+/// of the `reg:` namespace (ST 2001-1 §9.1 Rule 1, §9.2 Rule 2 and the
+/// types of §9.6.8 Rule 6.8.1), which every XSD made by
+/// [`XmlSchemaBuilder`] refers to, in the baseline namespace this crate
+/// writes ([`REGXML_NS`]). Written from the schema fragments of ST 2001-1;
+/// a comment at its top lists where it departs from them.
+///
+/// It includes the metadictionary schema of Annex A, as Rule 1 asks, by
+/// the file name [`METADICT_SCHEMA_FILE`]: write [`METADICT_SCHEMA`] next
+/// to it.
 pub const BASELINE_SCHEMA: &str = include_str!("reg.xsd");
+
+pub use regxml_dict::schema::{METADICT_SCHEMA, METADICT_SCHEMA_FILE};
 
 /// File name of the baseline schema, as Java regxmllib names it.
 pub const BASELINE_SCHEMA_FILE: &str = "reg.xsd";
@@ -1042,5 +1054,13 @@ mod tests {
     #[test]
     fn baseline_is_in_the_crate_namespace() {
         assert!(BASELINE_SCHEMA.contains(&format!("targetNamespace=\"{REGXML_NS}\"")));
+    }
+
+    #[test]
+    fn baseline_includes_the_metadictionary_schema() {
+        assert!(BASELINE_SCHEMA.contains(&format!(
+            "<xs:include schemaLocation=\"{METADICT_SCHEMA_FILE}\"/>"
+        )));
+        assert!(BASELINE_SCHEMA.contains(&format!("schemaLocation=\"{XLINK_LOC}\"")));
     }
 }

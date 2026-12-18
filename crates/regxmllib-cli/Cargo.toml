@@ -30,4 +30,4 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 quick-xml = { workspace = true }
-uppsala = "0.12"
+uppsala = { workspace = true }

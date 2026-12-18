@@ -1,102 +1,182 @@
-<?xml version='1.0' encoding='UTF-8'?>
-<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'
-  elementFormDefault='qualified' attributeFormDefault='unqualified' targetNamespace="http://www.smpte-ra.org/schemas/2001-1b/2013/baseline" xmlns:reg="http://www.smpte-ra.org/schemas/2001-1b/2013/baseline">
-<xs:import namespace='http://www.w3.org/1999/xlink' schemaLocation='http://www.w3.org/1999/xlink.xsd'/>
-<xs:simpleType name='TargetType'>
-    <xs:union memberTypes='xs:token'>
-        <xs:simpleType>
-            <xs:restriction base='reg:AUID'/>
-        </xs:simpleType>
-        <xs:simpleType>
-            <xs:restriction base='reg:PackageIDType'/>
-        </xs:simpleType>
-        <xs:simpleType>
-            <xs:restriction base='xs:string'>
-                <xs:pattern value='([^\s]+\s)?[^\s]+'/>
-            </xs:restriction>
-        </xs:simpleType>
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The baseline schema of regxmllib-rs: the data types and global attributes
+  of the baseline namespace (the reg: prefix) that the generated XML Schemas
+  refer to.
+
+  Written for regxmllib-rs from the schema fragments of SMPTE ST 2001-1:2015,
+  clause 9 (the 2013 edition has the same fragments):
+
+    9.1   Rule 1     data types: TargetType, ByteOrderType, HexByteArrayType,
+                     and the include of the metadictionary schema
+    9.2   Rule 2     global attributes and the import of XLink
+    9.6.8 Rule 6.8.1 AUID, DateStruct, PackageIDType, Rational, TimeStruct,
+                     TimeStamp and VersionType
+
+  It is not derived from the reg.xsd of Java regxmllib.
+
+  Where the fragments as printed cannot be used as they are:
+
+  - Prefixes. The fragments mix unprefixed XML Schema names (simpleType,
+    restriction base="string", memberTypes="token") with xs: ones. Here
+    every XML Schema name has the xs: prefix.
+  - Quotes. Some attribute values are printed with curly quotes (the name
+    of ByteOrderType and its base, the type of actualType, the name and type
+    of escaped, the pattern of Rational). They are straight quotes here.
+  - ByteOrderType. The restriction is closed with "<restriction>" instead
+    of "</restriction>". It is closed here.
+  - HexByteArrayType and PackageIDType. Both patterns start with a space
+    (" (\s*..." and " urn:smpte:umid:..."). A pattern must match the whole
+    value, so that space would make every value start with a space, which
+    the notes of Rule 1 and the PackageID form of Rule 5.8.1 do not allow.
+    The space is left out.
+  - Order. Rule 1 lists the include last and Rule 2 the import last; an XML
+    Schema must have them before any declaration, so they come first here.
+
+  Choices of regxmllib-rs:
+
+  - Namespace. ST 2001-1 does not give the baseline namespace a fixed name:
+    it is the SchemeURI of the baseline metadictionary (clauses 7.3 and 7.6).
+    regxmllib-rs writes RegXML fragments with definitions of many
+    metadictionaries and no single baseline, so it uses one namespace of its
+    own for these types and attributes,
+    http://www.smpte-ra.org/schemas/2001-1b/2013/baseline. That name is not
+    in ST 2001-1.
+  - XLink. Rule 2 names http://www.loc.gov/standards/mets/xlink.xsd as a
+    place where an XLink schema is provided. That address now redirects to
+    https, which xmllint does not follow, so the import points at the XLink
+    schema of the W3C instead. Either declares the xlink:href attribute.
+  - Metadictionary schema. The include of Rule 1 names the file
+    st2001-1a-2013.xsd, the metadictionary schema of ST 2001-1 Annex A,
+    which GenerateDictionaryXMLSchema writes next to this file.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  xmlns:reg="http://www.smpte-ra.org/schemas/2001-1b/2013/baseline"
+  targetNamespace="http://www.smpte-ra.org/schemas/2001-1b/2013/baseline"
+  elementFormDefault="qualified" attributeFormDefault="unqualified">
+
+  <!-- Rule 1: Structure of Extension Meta Dictionary -->
+  <xs:include schemaLocation="st2001-1a-2013.xsd"/>
+
+  <!-- Rule 2: Source of XLink href definition -->
+  <xs:import namespace="http://www.w3.org/1999/xlink"
+    schemaLocation="http://www.w3.org/1999/xlink.xsd"/>
+
+  <!-- Rule 1: TargetType -->
+  <xs:simpleType name="TargetType">
+    <xs:union memberTypes="xs:token">
+      <xs:simpleType>
+        <xs:restriction base="reg:AUID"/>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="reg:PackageIDType"/>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="([^\s]+\s)?[^\s]+"/>
+        </xs:restriction>
+      </xs:simpleType>
     </xs:union>
-</xs:simpleType>
-<xs:simpleType name='ByteOrderType'>
-     <xs:restriction base='xs:string'>
-        <xs:enumeration value='BigEndian'/>
-        <xs:enumeration value='LittleEndian'/>
-     </xs:restriction>
-</xs:simpleType>
-<xs:simpleType name='HexByteArrayType'>
-    <xs:restriction base='xs:string'>
-        <xs:pattern value='(\s*[0-9a-fA-F][0-9a-fA-F])*\s*'/>
+  </xs:simpleType>
+
+  <!-- Rule 1: Byte order -->
+  <xs:simpleType name="ByteOrderType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="BigEndian"/>
+      <xs:enumeration value="LittleEndian"/>
     </xs:restriction>
-</xs:simpleType>
-<xs:attribute name='uid' type='reg:TargetType'/>
-<xs:attribute name='byteOrder' type='reg:ByteOrderType'/>
-<xs:attribute name='stream' type='xs:ENTITY'/>
-<xs:attribute name='actualType' type='reg:TargetType'/>
-<xs:attribute name='escaped' type='xs:boolean'/>
-<xs:attribute name='path' type='xs:string'/>
-<xs:simpleType name='AUID'>
-    <xs:restriction base='xs:anyURI'>
-        <xs:pattern 
-                value='urn:smpte:ul:([0-9a-fA-F]{8}\.){3}[0-9a-fA-F]{8}'/>
-        <xs:pattern 
-            value='urn:uuid:[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}'/>
+  </xs:simpleType>
+
+  <!-- Rule 1: Hexadecimal byte array -->
+  <xs:simpleType name="HexByteArrayType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(\s*[0-9a-fA-F][0-9a-fA-F])*\s*"/>
     </xs:restriction>
-</xs:simpleType>
-<xs:simpleType name='DateStruct'>
+  </xs:simpleType>
+
+  <!-- Rule 2: global attributes -->
+  <xs:attribute name="uid" type="reg:TargetType"/>
+  <xs:attribute name="byteOrder" type="reg:ByteOrderType"/>
+  <xs:attribute name="stream" type="xs:ENTITY"/>
+  <xs:attribute name="actualType" type="reg:TargetType"/>
+  <xs:attribute name="escaped" type="xs:boolean"/>
+  <xs:attribute name="path" type="xs:string"/>
+
+  <!-- Rule 6.8.1, 1: AUID -->
+  <xs:simpleType name="AUID">
+    <xs:restriction base="xs:anyURI">
+      <xs:pattern value="urn:smpte:ul:([0-9a-fA-F]{8}\.){3}[0-9a-fA-F]{8}"/>
+      <xs:pattern value="urn:uuid:[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 2: DateStruct -->
+  <xs:simpleType name="DateStruct">
     <xs:union>
-        <xs:simpleType>
-            <xs:restriction base='xs:date'>
-                <xs:pattern value='.+(((\+|\-)\d\d:\d\d)|Z)'/>
-            </xs:restriction>
-        </xs:simpleType>
-        <xs:simpleType>
-            <xs:restriction base='xs:string'>
-                <xs:enumeration value='0000-00-00Z'/>
-            </xs:restriction>
-        </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:date">
+          <xs:pattern value=".+(((\+|\-)\d\d:\d\d)|Z)"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="0000-00-00Z"/>
+        </xs:restriction>
+      </xs:simpleType>
     </xs:union>
-</xs:simpleType>
-<xs:simpleType name='PackageIDType'>
-    <xs:restriction base='xs:string'>
-        <xs:pattern value='urn:smpte:umid:([0-9a-fA-F]{8}\.){7}[0-9a-fA-F]{8}'/>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 3: PackageID -->
+  <xs:simpleType name="PackageIDType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="urn:smpte:umid:([0-9a-fA-F]{8}\.){7}[0-9a-fA-F]{8}"/>
     </xs:restriction>
-</xs:simpleType>
-<xs:simpleType name='Rational'>
-    <xs:restriction base='xs:string'>
-        <xs:pattern value='\-?\d{1,10}(/\-?\d{1,10})?'/>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 4: Rational -->
+  <xs:simpleType name="Rational">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\-?\d{1,10}(/\-?\d{1,10})?"/>
     </xs:restriction>
-</xs:simpleType>
-<xs:simpleType name='TimeStruct'>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 5: TimeStruct -->
+  <xs:simpleType name="TimeStruct">
     <xs:union>
-        <xs:simpleType>
-            <xs:restriction base='xs:time'>
-                <xs:pattern value='.+(((\+|\-)\d\d:\d\d)|Z)'/>
-            </xs:restriction>
-        </xs:simpleType>
-        <xs:simpleType>
-            <xs:restriction base='xs:string'>
-                <xs:enumeration value='00:00:00Z'/>
-            </xs:restriction>
-        </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:time">
+          <xs:pattern value=".+(((\+|\-)\d\d:\d\d)|Z)"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="00:00:00Z"/>
+        </xs:restriction>
+      </xs:simpleType>
     </xs:union>
-</xs:simpleType>
-<xs:simpleType name='TimeStamp'>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 6: TimeStamp -->
+  <xs:simpleType name="TimeStamp">
     <xs:union>
-        <xs:simpleType>
-            <xs:restriction base='xs:dateTime'>
-                <xs:pattern value='.+(((\+|\-)\d\d:\d\d)|Z)'/>
-            </xs:restriction>
-        </xs:simpleType>
-        <xs:simpleType>
-            <xs:restriction base='xs:string'>
-                <xs:enumeration value='0000-00-00T00:00:00Z'/>
-            </xs:restriction>
-        </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:dateTime">
+          <xs:pattern value=".+(((\+|\-)\d\d:\d\d)|Z)"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="0000-00-00T00:00:00Z"/>
+        </xs:restriction>
+      </xs:simpleType>
     </xs:union>
-</xs:simpleType>
-<xs:simpleType name='VersionType'>
-    <xs:restriction base='xs:string'>
-        <xs:pattern value='\-?\d{1,3}\.\-?\d{1,3}'/>
+  </xs:simpleType>
+
+  <!-- Rule 6.8.1, 7: VersionType -->
+  <xs:simpleType name="VersionType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\-?\d{1,3}\.\-?\d{1,3}"/>
     </xs:restriction>
-</xs:simpleType>
+  </xs:simpleType>
+
 </xs:schema>

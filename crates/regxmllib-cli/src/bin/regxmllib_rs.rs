@@ -125,7 +125,7 @@ enum Command {
     #[command(
         name = "GenerateDictionaryXMLSchema",
         visible_aliases = ["gen-dict-xsd", "gen_dict_xsd"],
-        about = "Generate XML Schemas (one per namespace, reg.xsd, include.xsd) from RegXML metadictionaries"
+        about = "Generate XML Schemas (one per namespace, reg.xsd, st2001-1a-2013.xsd, include.xsd) from RegXML metadictionaries"
     )]
     GenDictXsd {
         /// Metadictionary files or SMPTE registers, or directories of them
@@ -133,7 +133,7 @@ enum Command {
         #[arg(short = 'd', long, num_args = 1.., value_name = "PATH")]
         dict: Vec<PathBuf>,
 
-        /// Output directory: one XSD per namespace, reg.xsd and include.xsd
+        /// Output directory: one XSD per namespace, reg.xsd, st2001-1a-2013.xsd and include.xsd
         #[arg(short = 'o', long, value_name = "DIR", required = true)]
         output: PathBuf,
     },

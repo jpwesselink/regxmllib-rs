@@ -11,6 +11,7 @@ pub mod labels;
 pub mod meta_dictionary;
 /// The [`DefinitionResolver`] trait.
 pub mod resolver;
+pub mod schema;
 
 pub use definition::{ClassDefinition, Definition, PropertyDefinition, TypeDefinition};
 pub use error::DictError;

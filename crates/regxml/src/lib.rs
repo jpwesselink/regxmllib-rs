@@ -19,5 +19,5 @@ pub use mxf_fragment::{
 };
 pub use schema::{
     include_schema, schema_file_name, SchemaDocument, XmlSchemaBuilder, BASELINE_SCHEMA,
-    BASELINE_SCHEMA_FILE, INCLUDE_SCHEMA_FILE,
+    BASELINE_SCHEMA_FILE, INCLUDE_SCHEMA_FILE, METADICT_SCHEMA, METADICT_SCHEMA_FILE,
 };

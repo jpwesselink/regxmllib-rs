@@ -31,5 +31,6 @@ tracing     = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 encoding_rs = "0.8"
 roxmltree   = "0.21"
+uppsala     = "0.12"
 proptest    = "1"
 criterion   = { version = "0.5", features = ["html_reports"] }
