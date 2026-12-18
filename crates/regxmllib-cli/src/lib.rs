@@ -1,3 +1,6 @@
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
+
 use anyhow::{bail, Context, Result};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -163,6 +166,36 @@ pub fn expand_dict_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
+/// Convert the header metadata of the MXF file `input` to RegXML, as Java
+/// regxmllib's `RegXMLDump` does.
+///
+/// - `dict_paths` (`-d`): SMPTE registers (Elements, Groups, Types) or
+///   metadictionaries, as files or directories of `*.xml`; empty for the
+///   built-in registers.
+/// - `label_paths` (`-l`): SMPTE Labels registers, whose names go in comments
+///   after extendible enumeration values; empty for the built-in one.
+/// - `output` (`-o`): the file to write; `None` for standard output.
+/// - `partition` (`-header`, `-footer`, `-auto`) and `root_mode` (`-all`,
+///   `-ed`): see [`PartitionTarget`] and [`RootMode`].
+///
+/// Events of the conversion are logged through `tracing`; a fatal event
+/// stops it with an error.
+///
+/// ```
+/// use std::path::Path;
+/// use regxml::{PartitionTarget, RootMode};
+/// use regxmllib_cli::run_regxml_dump;
+///
+/// # let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/test-mxf/audio1.mxf");
+/// # let input = Path::new(input);
+/// let output = std::env::temp_dir().join("regxmllib-cli-doctest-audio1.xml");
+/// run_regxml_dump(&[], &[], input, Some(&output), PartitionTarget::Header, RootMode::Preface)?;
+///
+/// let xml = std::fs::read_to_string(&output)?;
+/// assert!(xml.contains(":Preface "));
+/// # std::fs::remove_file(&output)?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
 pub fn run_regxml_dump(
     dict_paths: &[PathBuf],
     label_paths: &[PathBuf],

@@ -1,12 +1,13 @@
-//! RegXML fragment builder and XML schema generator (SMPTE ST 2001-1).
-//!
-//! Provides [`FragmentBuilder`] (converts MXF header metadata sets to RegXML),
-//! [`MxfFragmentBuilder`] (orchestrates full MXF-to-RegXML pipeline), and
-//! [`XmlSchemaBuilder`] (derives XSD from a metadictionary).
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
+/// [`FragmentError`].
 pub mod error;
+/// Events reported during a conversion, and their handler.
 pub mod event;
+/// [`FragmentBuilder`]: the data mapping rules of ST 2001-1 §8.
 pub mod fragment;
+/// [`MxfFragmentBuilder`]: from an MXF file to a RegXML document.
 pub mod mxf_fragment;
 pub mod schema;
 

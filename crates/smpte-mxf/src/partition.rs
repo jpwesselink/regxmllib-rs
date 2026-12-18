@@ -27,37 +27,66 @@ pub const SCAN_MASK: u16 = 0xFEE0;
 /// The role of an MXF partition (SMPTE ST 377-1:2011 §7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartitionKind {
+    /// Header partition (ST 377-1:2011 §7.2).
     Header,
+    /// Body partition (ST 377-1:2011 §7.3).
     Body,
+    /// Footer partition (ST 377-1:2011 §7.4).
     Footer,
 }
 
-/// Open/closed + complete/incomplete status bits.
+/// Whether a partition is open or closed and its header metadata complete
+/// or incomplete (ST 377-1:2011 §6.2.3; byte 15 of the key, Table 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartitionStatus {
+    /// Open, header metadata incomplete (byte 15 = 01h).
     OpenIncomplete,
+    /// Closed, header metadata incomplete (byte 15 = 02h).
     ClosedIncomplete,
+    /// Open, header metadata complete (byte 15 = 03h).
     OpenComplete,
+    /// Closed, header metadata complete (byte 15 = 04h).
     ClosedComplete,
 }
 
-/// Parsed MXF partition pack (SMPTE ST 377-1:2011 §7).
+/// Parsed MXF partition pack (SMPTE ST 377-1:2011 §7.1, Table 5).
 #[derive(Debug, Clone)]
 pub struct PartitionPack {
+    /// Header, body or footer, from byte 14 of the key.
     pub kind: PartitionKind,
+    /// Open or closed, complete or incomplete, from byte 15 of the key.
     pub status: PartitionStatus,
+    /// Major Version of the MXF byte-level format; 0001h.
     pub major_version: u16,
+    /// Minor Version of the MXF byte-level format; 0003h for ST 377-1:2011,
+    /// 0002h for SMPTE 377M-2004.
     pub minor_version: u16,
+    /// KAGSize: the KLV Alignment Grid of this partition, in bytes.
     pub kag_size: u32,
+    /// ThisPartition: byte offset of this partition from the start of the
+    /// header partition.
     pub this_partition: u64,
+    /// PreviousPartition: byte offset of the previous partition from the
+    /// start of the header partition.
     pub previous_partition: u64,
+    /// FooterPartition: byte offset of the footer partition from the start of
+    /// the header partition, or 0 if not known.
     pub footer_partition: u64,
+    /// HeaderByteCount: bytes of primer pack and header metadata, with any
+    /// trailing fill.
     pub header_byte_count: u64,
+    /// IndexByteCount: bytes of index table segments, with any trailing fill.
     pub index_byte_count: u64,
+    /// IndexSID: the index table in this partition, or 0 for none.
     pub index_sid: u32,
+    /// BodyOffset: byte offset of this partition's essence container segment
+    /// from the start of the essence container.
     pub body_offset: u64,
+    /// BodySID: the essence container in this partition, or 0 for none.
     pub body_sid: u32,
+    /// OperationalPattern: the UL of the operational pattern of the file.
     pub operational_pattern: Ul,
+    /// EssenceContainers: the ULs of the essence containers in the file.
     pub essence_containers: Vec<Ul>,
 }
 

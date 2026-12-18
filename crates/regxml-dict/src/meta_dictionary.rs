@@ -56,7 +56,14 @@ fn normalized(id: &Auid) -> Auid {
 /// A single RegXML metadictionary (SMPTE ST 2001-1 Annex A).
 #[derive(Debug, Default)]
 pub struct MetaDictionary {
+    /// SchemeID: the AUID that identifies the metadictionary, as a URN
+    /// (ST 2001-1 §6.1.1, §7.5). Empty for registers read with
+    /// [`import_registers`](crate::importer::import_registers).
     pub scheme_id: String,
+    /// SchemeURI: the URI that identifies the metadictionary and is the XML
+    /// namespace of its definitions (ST 2001-1 §6.1.1, §7.6). Empty for
+    /// registers read with [`import_registers`](crate::importer::import_registers);
+    /// there each definition has its own namespace.
     pub scheme_uri: String,
     definitions_by_auid: HashMap<Auid, Definition>,
     definitions_by_symbol: HashMap<String, Auid>,
@@ -67,6 +74,7 @@ pub struct MetaDictionary {
 }
 
 impl MetaDictionary {
+    /// An empty metadictionary with the given SchemeURI and SchemeID.
     pub fn new(scheme_uri: impl Into<String>, scheme_id: impl Into<String>) -> Self {
         MetaDictionary {
             scheme_uri: scheme_uri.into(),
@@ -77,6 +85,9 @@ impl MetaDictionary {
 
     // ── fromXML ─────────────────────────────────────────────────────────────
 
+    /// Read a metadictionary: an `Extension` document of ST 2001-1 Annex A,
+    /// as Java regxmllib's `XMLRegistersToDict` writes it. Definitions of a kind
+    /// this crate does not know are skipped.
     pub fn from_xml(xml: &[u8]) -> Result<Self, DictError> {
         let text = std::str::from_utf8(xml).map_err(|e| DictError::Xml(e.to_string()))?;
         let doc = roxmltree::Document::parse(text).map_err(|e| DictError::Xml(e.to_string()))?;
@@ -110,6 +121,10 @@ impl MetaDictionary {
 
     // ── add ──────────────────────────────────────────────────────────────────
 
+    /// Add a definition, replacing any with the same AUID (version byte
+    /// ignored); a symbol finds the definition last added with it. A
+    /// property is also made a member of its class, and a class a subclass
+    /// of its parent. Never fails at present.
     pub fn add(&mut self, def: Definition) -> Result<(), DictError> {
         let id = normalized(def.identification());
         let sym = def.symbol().to_owned();
@@ -152,14 +167,17 @@ impl MetaDictionary {
 
     // ── accessors ─────────────────────────────────────────────────────────────
 
+    /// The number of definitions.
     pub fn definition_count(&self) -> usize {
         self.definitions_by_auid.len()
     }
 
+    /// All definitions, in no particular order.
     pub fn all_definitions(&self) -> impl Iterator<Item = &Definition> {
         self.definitions_by_auid.values()
     }
 
+    /// The definition with this symbol.
     pub fn get_definition_by_symbol(&self, symbol: &str) -> Option<&Definition> {
         self.definitions_by_symbol
             .get(symbol)
@@ -206,6 +224,8 @@ impl MetaDictionary {
 
     // ── to_xml ────────────────────────────────────────────────────────────────
 
+    /// Write the metadictionary as an `Extension` document of ST 2001-1
+    /// Annex A, readable by [`MetaDictionary::from_xml`].
     pub fn to_xml(&self) -> Result<Vec<u8>, DictError> {
         let mut buf = Vec::new();
         let mut w = Writer::new_with_indent(&mut buf, b' ', 2);
@@ -265,10 +285,13 @@ pub struct MetaDictionaryCollection {
 }
 
 impl MetaDictionaryCollection {
+    /// An empty collection.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Add a dictionary. For an AUID in more than one dictionary, the one added
+    /// first wins. Never fails at present.
     pub fn add(&mut self, dict: MetaDictionary) -> Result<(), DictError> {
         let idx = self.dictionaries.len();
         for id in dict.definitions_by_auid.keys() {
@@ -278,6 +301,7 @@ impl MetaDictionaryCollection {
         Ok(())
     }
 
+    /// Read each slice with [`MetaDictionary::from_xml`] and add it.
     pub fn from_xml_slices(slices: &[&[u8]]) -> Result<Self, DictError> {
         let mut coll = Self::new();
         for xml in slices {
@@ -291,6 +315,7 @@ impl MetaDictionaryCollection {
         &self.dictionaries
     }
 
+    /// The definition with this symbol in the first dictionary that has one.
     pub fn get_definition_by_symbol(&self, symbol: &str) -> Option<&Definition> {
         self.dictionaries
             .iter()

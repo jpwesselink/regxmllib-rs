@@ -19,13 +19,17 @@ const KEY: [u8; 16] = [
 /// One entry in a Random Index Pack.
 #[derive(Debug, Clone, Copy)]
 pub struct RipEntry {
+    /// BodySID of the partition, or 0 if it has no essence.
     pub body_sid: u32,
+    /// Byte offset of the partition pack key from the first byte of the header
+    /// partition pack key.
     pub byte_offset: u64,
 }
 
 /// MXF Random Index Pack — enables fast random access to partitions (ST 377-1:2011 §12).
 #[derive(Debug, Clone)]
 pub struct RandomIndexPack {
+    /// One entry per partition, in the order of the file.
     pub entries: Vec<RipEntry>,
 }
 

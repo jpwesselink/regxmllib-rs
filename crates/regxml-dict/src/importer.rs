@@ -33,6 +33,31 @@ use crate::{
 /// Accepts any combination of Types, Elements, Groups, and Labels registers.
 /// The Elements register must be provided together with the Groups register so
 /// that property symbols and types can be resolved from group contents.
+///
+/// Groups become class definitions, their contents property definitions,
+/// and the entries of the Types register type definitions (ST 2001-1
+/// Annex C.2). Every definition keeps the namespace its register gives it;
+/// the dictionary's own [`scheme_uri`](MetaDictionary::scheme_uri) is empty.
+/// Use [`MetaDictionary::split_by_namespace`] for one dictionary per
+/// namespace.
+///
+/// ```
+/// use regxml_dict::{importer::import_registers, Definition, DefinitionResolver};
+/// use smpte_types::Auid;
+///
+/// # let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/registers");
+/// # let read = |name: &str| std::fs::read(format!("{dir}/{name}")).unwrap();
+/// let (elements, groups, types) = (read("Elements.xml"), read("Groups.xml"), read("Types.xml"));
+/// let dict = import_registers(&[&elements, &groups, &types])?;
+///
+/// // The Preface set, by the key it has in an MXF file.
+/// let key = Auid::from_urn("urn:smpte:ul:060e2b34.02530101.0d010101.01012f00").unwrap();
+/// let Some(Definition::Class(preface)) = dict.get_definition(&key) else {
+///     panic!("not a class");
+/// };
+/// assert_eq!(preface.symbol, "Preface");
+/// # Ok::<(), regxml_dict::DictError>(())
+/// ```
 pub fn import_registers(xml_sources: &[&[u8]]) -> Result<MetaDictionary, DictError> {
     // Decode all sources to UTF-8 first so we can parse multiple times.
     let texts: Vec<String> = xml_sources

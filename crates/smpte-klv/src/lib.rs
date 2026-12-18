@@ -1,12 +1,15 @@
-//! SMPTE ST 336 KLV (Key-Length-Value) primitives.
-//!
-//! Provides BER length decoding, [`KlvStream`] for sequential triplet reading,
-//! [`LocalSet`] for local-tag-keyed sets, and [`LocalTagRegister`].
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
+/// BER lengths and big-endian integers.
 pub mod ber;
+/// [`KlvError`].
 pub mod error;
+/// [`LocalSet`] and [`LocalTagRegister`].
 pub mod local_set;
+/// [`KlvStream`] and [`KlvHeader`].
 pub mod stream;
+/// [`MemoryTriplet`].
 pub mod triplet;
 
 pub use error::KlvError;

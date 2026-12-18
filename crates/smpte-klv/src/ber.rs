@@ -2,7 +2,8 @@ use std::io::Read;
 
 use crate::KlvError;
 
-/// Read a BER-encoded length from `r` (SMPTE ST 336 §6.3).
+/// Read a BER-encoded length from `r` (SMPTE ST 336; for MXF, ST 377-1:2011
+/// §6.3.4).
 ///
 /// Short form: 1 byte, value 0x00–0x7F.
 /// Long form:  first byte = 0x80 | N, followed by N big-endian length bytes (N ≤ 8).
@@ -53,18 +54,21 @@ pub(crate) fn read_u8(r: &mut impl Read) -> Result<u8, KlvError> {
     Ok(buf[0])
 }
 
+/// Read a big-endian `u16` (ST 377-1:2011 §6.4.2: MXF is big-endian).
 pub fn read_u16_be(r: &mut impl Read) -> Result<u16, KlvError> {
     let mut buf = [0u8; 2];
     r.read_exact(&mut buf)?;
     Ok(u16::from_be_bytes(buf))
 }
 
+/// Read a big-endian `u32`.
 pub fn read_u32_be(r: &mut impl Read) -> Result<u32, KlvError> {
     let mut buf = [0u8; 4];
     r.read_exact(&mut buf)?;
     Ok(u32::from_be_bytes(buf))
 }
 
+/// Read a big-endian `u64`.
 pub fn read_u64_be(r: &mut impl Read) -> Result<u64, KlvError> {
     let mut buf = [0u8; 8];
     r.read_exact(&mut buf)?;

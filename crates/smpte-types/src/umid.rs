@@ -4,21 +4,27 @@ use thiserror::Error;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Umid([u8; 32]);
 
+/// Error returned by [`Umid::from_urn`].
 #[derive(Debug, Error)]
 pub enum UmidParseError {
+    /// The string does not start with `urn:smpte:umid:`.
     #[error("invalid UMID URN prefix, expected 'urn:smpte:umid:'")]
     InvalidPrefix,
+    /// The string does not hold 32 bytes; the value is the number found.
     #[error("wrong number of hex bytes: expected 32, got {0}")]
     WrongLength(usize),
+    /// The byte at this 0-based position is not two hex digits.
     #[error("invalid hex digit at byte position {0}")]
     InvalidHex(usize),
 }
 
 impl Umid {
+    /// Wraps the 32 bytes of a basic UMID.
     pub fn from_bytes(b: [u8; 32]) -> Self {
         Umid(b)
     }
 
+    /// The 32 bytes of the UMID.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }

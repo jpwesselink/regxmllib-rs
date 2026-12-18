@@ -5,10 +5,12 @@
 pub struct Idau([u8; 16]);
 
 impl Idau {
+    /// Wraps 16 bytes in IDAU storage order (ST 377-1:2011 §4.2.1, Tables 1 and 2).
     pub fn from_bytes(b: [u8; 16]) -> Self {
         Idau(b)
     }
 
+    /// The 16 bytes in IDAU storage order.
     pub fn as_bytes(&self) -> &[u8; 16] {
         &self.0
     }
@@ -20,6 +22,7 @@ impl Idau {
         self.0[8] & 0x80 == 0
     }
 
+    /// True if this IDAU holds a UUID (the opposite of [`Idau::is_ul`]).
     pub fn is_uuid(&self) -> bool {
         !self.is_ul()
     }

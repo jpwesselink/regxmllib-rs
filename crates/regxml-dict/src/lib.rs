@@ -1,13 +1,15 @@
-//! RegXML metadictionary and definition types (SMPTE ST 2001-1).
-//!
-//! Provides [`Definition`], [`MetaDictionary`], [`MetaDictionaryCollection`],
-//! the [`DefinitionResolver`] trait, and the SMPTE register XML importer.
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
 
+/// Class, property and type definitions (ST 2001-1 §6.1).
 pub mod definition;
+/// [`DictError`].
 pub mod error;
 pub mod importer;
 pub mod labels;
+/// [`MetaDictionary`] and [`MetaDictionaryCollection`].
 pub mod meta_dictionary;
+/// The [`DefinitionResolver`] trait.
 pub mod resolver;
 
 pub use definition::{ClassDefinition, Definition, PropertyDefinition, TypeDefinition};

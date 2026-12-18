@@ -21,6 +21,7 @@ use crate::{
 
 /// RegXML baseline namespace (SMPTE ST 2001-1).
 pub const REGXML_NS: &str = "http://www.smpte-ra.org/schemas/2001-1b/2013/baseline";
+/// The prefix used for [`REGXML_NS`].
 pub const REG_PREFIX: &str = "reg";
 
 // ── Special UL constants (byte arrays for compile-time use) ──────────────────
@@ -125,6 +126,8 @@ const UTF8_CHARACTER_TYPE_UL: [u8; 16] = [
 
 /// Optional callback for resolving an [`Auid`] to a human-readable symbol name.
 pub trait AuidNamer: Send + Sync {
+    /// The name of `id`, if known. It goes in a comment after the value, as
+    /// Java regxmllib writes it.
     fn name_of(&self, id: &Auid) -> Option<&str>;
 }
 
@@ -145,6 +148,7 @@ pub struct FragmentBuilder<'dict, R: DefinitionResolver> {
 }
 
 impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
+    /// A builder that looks definitions up in `resolver`.
     pub fn new(resolver: &'dict R) -> Self {
         let mut ns_prefixes = HashMap::new();
         ns_prefixes.insert(REGXML_NS.to_owned(), REG_PREFIX.to_owned());
@@ -158,16 +162,22 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
         }
     }
 
+    /// Report events to `h`. Without a handler, events are dropped and the
+    /// conversion goes on.
     pub fn with_event_handler(mut self, h: Box<dyn EventHandler>) -> Self {
         self.handler = std::cell::RefCell::new(Some(h));
         self
     }
 
+    /// Name the values of extendible enumerations with `n`.
     pub fn with_auid_namer(mut self, n: Box<dyn AuidNamer>) -> Self {
         self.auid_namer = Some(n);
         self
     }
 
+    /// Make `set` available as the target of strong references; `id` is its
+    /// InstanceUID. Add every set of the partition before calling
+    /// [`from_triplet`](Self::from_triplet).
     pub fn add_set(&mut self, id: Auid, set: LocalSet) {
         self.sets.insert(id, set);
     }

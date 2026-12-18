@@ -18,6 +18,28 @@ const MAX_RUN_IN: u64 = 65536;
 /// sliding forward one byte at a time until a partition pack key prefix is found.
 ///
 /// Returns the byte offset where the partition pack key starts.
+///
+/// ```
+/// use std::fs::File;
+/// use smpte_klv::KlvStream;
+/// use smpte_mxf::{seek_footer_partition, seek_header_partition, PartitionKind, PartitionPack};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/test-mxf/audio1.mxf");
+/// let mut file = File::open(path)?;
+/// assert_eq!(seek_header_partition(&mut file)?, 0);
+///
+/// let triplet = KlvStream::new(&mut file).read_triplet()?.unwrap();
+/// let header = PartitionPack::from_triplet(&triplet)?.unwrap();
+/// assert_eq!(header.kind, PartitionKind::Header);
+/// assert_eq!(header.this_partition, 0);
+///
+/// let at = seek_footer_partition(&mut file)?;
+/// let triplet = KlvStream::new(&mut file).read_triplet()?.unwrap();
+/// let footer = PartitionPack::from_triplet(&triplet)?.unwrap();
+/// assert_eq!(footer.kind, PartitionKind::Footer);
+/// assert_eq!(footer.this_partition, at);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn seek_header_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError> {
     r.seek(SeekFrom::Start(0))?;
 
@@ -49,7 +71,7 @@ pub fn seek_header_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError>
 ///    then use the last entry's offset.
 ///
 /// Both offsets count from the first byte of the Header Partition Pack Key
-/// (ST 377-1:2019 §6.3, Table 30), so a run-in is added to them. (Java
+/// (ST 377-1:2011 §7.1, Table 5; §12.2, Table 30), so a run-in is added to them. (Java
 /// regxmllib adds it to FooterPartition only.)
 pub fn seek_footer_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError> {
     // --- Step 1: parse the header partition pack ---
