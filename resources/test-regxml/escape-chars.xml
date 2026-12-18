@@ -165,7 +165,7 @@
                   <r1:MCATitle>Default Title</r1:MCATitle>
                   <r1:MCATitleVersion>Domestic</r1:MCATitleVersion>
                   <r1:MCAAudioContentKind>ContentKind</r1:MCAAudioContentKind>
-                  <r1:MCAAudioElementKind r3:escape="true">$#x1;$#x1;$#x2;$#xf;$#x10;$#x1f;&#65536;&#66615;</r1:MCAAudioElementKind>
+                  <r1:MCAAudioElementKind r3:escaped="true">$#x1;$#x1;$#x2;$#xf;$#x10;$#x1f;&#65536;&#66615;</r1:MCAAudioElementKind>
                 </r0:SoundfieldGroupLabelSubDescriptor>
                 <r0:AudioChannelLabelSubDescriptor>
                   <r1:InstanceID>urn:uuid:d0beab59-7125-446d-b838-9bc815d892fe</r1:InstanceID>

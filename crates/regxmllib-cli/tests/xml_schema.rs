@@ -60,12 +60,8 @@ fn golden(name: &str) -> String {
 
 /// The errors of each golden file must be the ones listed; most have none.
 ///
-/// Two goldens are not valid, and the schema is right about both:
+/// One golden is not valid, and the schema is right about it:
 ///
-/// - `escape-chars.xml` marks escaped text with `reg:escape="true"`, as
-///   Java regxmllib's FragmentBuilder writes it (and this crate after it).
-///   ST 2001-1 (2013 and 2015) names the attribute `reg:escaped`, and so
-///   does the schema.
 /// - `indirect.xml` has twelve TaggedValueDefinition objects without
 ///   TaggedValueParentProperties, which the Groups register marks as
 ///   required (IsOptional false). The MXF file lacks the property.
@@ -84,7 +80,6 @@ fn goldens_validate_with_metadictionaries() {
 fn check_goldens(v: &XsdValidator) {
     let expected = |name: &str| -> Vec<&'static str> {
         match name {
-            "escape-chars.xml" => vec!["Attribute 'escape' is not allowed"],
             "indirect.xml" => vec!["element 'TaggedValueParentProperties'"; 12],
             _ => vec![],
         }

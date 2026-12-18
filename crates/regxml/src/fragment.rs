@@ -1422,12 +1422,13 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
 
     /// The attributes the element of a value of type `td` carries, as
     /// Java's FragmentBuilder sets them: `reg:actualType` on an Indirect
-    /// value (the symbol of its type), `reg:escape="true"` on text with
-    /// characters escaped as `$#x…;` (ST 2001-1 §8.2.4).
+    /// value (the symbol of its type), and on text with characters escaped
+    /// as `$#x…;` `reg:escaped="true"`, the name ST 2001-1 (2013, 2015)
+    /// gives it (Java writes `reg:escape`).
     fn value_attrs(&self, td: &TypeDefinition, data: &[u8]) -> Vec<(&'static str, String)> {
         let escape = |text: String| {
             if text.contains("$#x") {
-                vec![("reg:escape", "true".to_owned())]
+                vec![("reg:escaped", "true".to_owned())]
             } else {
                 Vec::new()
             }
@@ -1449,7 +1450,7 @@ impl<'dict, R: DefinitionResolver> FragmentBuilder<'dict, R> {
                 } else {
                     self.value_attrs(&t, value)
                 };
-                attrs.extend(inner.into_iter().filter(|(k, _)| *k == "reg:escape"));
+                attrs.extend(inner.into_iter().filter(|(k, _)| *k == "reg:escaped"));
                 attrs
             }
             _ => Vec::new(),
