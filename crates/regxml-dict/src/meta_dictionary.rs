@@ -857,6 +857,9 @@ fn write_type<W: std::io::Write>(w: &mut Writer<W>, t: &TypeDefinition) -> Resul
         .map_err(|e| DictError::Xml(e.to_string()))?;
     write_simple(w, "Identification", &id.to_string())?;
     write_simple(w, "Symbol", sym)?;
+    // Required by ST 2001-1a; the name is not kept, as for classes and
+    // properties.
+    write_simple(w, "Name", "")?;
 
     // type-specific extra fields
     match t {
@@ -879,16 +882,6 @@ fn write_type<W: std::io::Write>(w: &mut Writer<W>, t: &TypeDefinition) -> Resul
         }
         TypeDefinition::Enumeration(d) => {
             write_simple(w, "ElementType", &d.element_type.to_string())?;
-            w.write_event(Event::Start(BytesStart::new("Elements")))
-                .map_err(|e| DictError::Xml(e.to_string()))?;
-            for e in &d.elements {
-                write_simple(w, "Name", &e.name)?;
-                write_simple(w, "Value", &e.value.to_string())?;
-            }
-            w.write_event(Event::End(BytesEnd::new("Elements")))
-                .map_err(|e| DictError::Xml(e.to_string()))?;
-        }
-        TypeDefinition::ExtendibleEnumeration(d) => {
             w.write_event(Event::Start(BytesStart::new("Elements")))
                 .map_err(|e| DictError::Xml(e.to_string()))?;
             for e in &d.elements {
@@ -927,7 +920,11 @@ fn write_type<W: std::io::Write>(w: &mut Writer<W>, t: &TypeDefinition) -> Resul
         TypeDefinition::Float(d) => {
             write_simple(w, "Size", &d.size.to_string())?;
         }
-        _ => {} // no extra fields for Character, Stream, Indirect, Opaque, LensSerialFloat
+        // No extra fields for Character, Stream, Indirect, Opaque and
+        // LensSerialFloat. An extendible enumeration has none either: in
+        // ST 2001-1a its values are separate ExtendibleEnumerationElement
+        // entries with an AUID value, which EnumerationElement cannot hold.
+        _ => {}
     }
 
     w.write_event(Event::End(BytesEnd::new(tag)))

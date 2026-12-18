@@ -326,6 +326,7 @@ dependencies = [
  "serde",
  "smpte-types",
  "thiserror",
+ "uppsala",
 ]
 
 [[package]]

@@ -48,7 +48,9 @@ regxmllib stops with an error on LensSerialFloat).
 
 `GenerateDictionaryXMLSchema` and `XmlSchemaBuilder` apply rules 4 to 6 to
 each metadictionary. Rules 1 and 2 (baseline types and global attributes)
-are in `reg.xsd`, taken from Java regxmllib. Rule 3 (root element) is not
+are in `reg.xsd`, written from the schema fragments of the standard,
+with the types of rule 6.8.1 and the include of the metadictionary schema
+(document element ST 2001-1a). Rule 3 (root element) is not
 applied, since the output is fragments.
 
 | Rule | Definition | regxmllib-rs |

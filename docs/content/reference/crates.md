@@ -41,5 +41,8 @@ what the subcommands call, with the built-in registers.
 The crates are MIT-licensed. They are a port of sandflow/regxmllib
 (BSD-2-Clause, by Pierre-Anthony Lemieux); each crate ships a
 `THIRD-PARTY-NOTICES` file with that licence. The `regxml` crate includes
-the baseline schema `reg.xsd` from regxmllib, and `regxmllib-cli` the SMPTE
+the baseline schema `reg.xsd`, written for regxmllib-rs from ST 2001-1;
+`regxml-dict` includes the metadictionary schemas of ST 2001-1 (document
+elements ST 2001-1a and ST 2001-1b, BSD-3-Clause, by SMPTE); and
+`regxmllib-cli` the SMPTE
 registers.

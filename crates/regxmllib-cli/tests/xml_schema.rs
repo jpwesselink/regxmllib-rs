@@ -209,6 +209,28 @@ fn renamed_string_type_holds_text() {
     assert_eq!(errors(&doc), Vec::<String>::new());
 }
 
+/// Rule 1 includes the metadictionary schema (ST 2001-1a) in the baseline
+/// namespace, so an extension metadictionary can be written as a
+/// `reg:Extension` element. A Java metadictionary moved into the baseline
+/// namespace validates; without its SchemeID it does not.
+#[test]
+fn baseline_namespace_holds_extension_metadictionaries() {
+    let dict =
+        std::fs::read_to_string(resources().join("regxml-dicts/www-loc-gov-avconservation.xml"))
+            .expect("reading the metadictionary");
+    let ext = dict.replace(
+        "http://www.smpte-ra.org/schemas/2001-1b/2013/metadict",
+        regxml::fragment::REGXML_NS,
+    );
+    assert_ne!(ext, dict);
+    assert_eq!(errors(&ext), Vec::<String>::new());
+
+    let start = ext.find("<SchemeID>").unwrap();
+    let end = ext.find("</SchemeID>").unwrap() + "</SchemeID>".len();
+    let without = format!("{}{}", &ext[..start], &ext[end..]);
+    assert!(!errors(&without).is_empty());
+}
+
 /// Rule 6.5: an Indirect value is not validated, but needs reg:actualType.
 #[test]
 fn indirect_needs_actual_type() {

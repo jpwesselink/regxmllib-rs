@@ -79,7 +79,13 @@ and so never applies.
   the SMPTE registers directly; Java needs metadictionaries from
   `XMLRegistersToDict` first. Java's metadictionaries still work with `-d`.
 - **One output file.** `XMLRegistersToDict` writes one `metadict.xml`
-  instead of one file per namespace.
+  instead of one file per namespace. Its SchemeID and SchemeURI are
+  empty, and it has the 6-byte integer type `UInt48`, so it does not follow
+  the metadictionary schema of ST 2001-1 (document element ST 2001-1a).
+- **Metadictionaries are checked.** Metadictionaries given with `-d` are
+  validated against document elements ST 2001-1a and ST 2001-1b; a
+  violation is logged as a warning and the metadictionary is used all the
+  same. Java does not check them. Java's metadictionaries pass.
 - **No `GenerateXMLSchemaDocuments`.** It writes the XSD of Java's
   metadictionary format from its JAXB classes, and is not ported.
 - **Extras:** `-o` for the output file, several `-l` files, lower-case
@@ -98,7 +104,16 @@ schemas differ in a few places:
   because an object without the property has no value for it.
 - **Integer types of other sizes** than 1, 2, 4 or 8 bytes (`UInt48` in the
   current registers) get a range check. Java does not know these types.
-- **`PackageIDType`** in `reg.xsd` has no leading space in its pattern.
+- **`reg.xsd`** is written from the schema fragments of ST 2001-1 clause 9
+  (Rules 1, 2 and 6.8.1), not taken from Java. A comment at its top lists
+  where it departs from the fragments as printed: `PackageIDType` and
+  `HexByteArrayType` have no leading space in their patterns, and the
+  `restriction` of `ByteOrderType` is closed. Java keeps the space in
+  `PackageIDType`.
+- **The metadictionary schema.** `reg.xsd` includes
+  `st2001-1a-2013.xsd`, the metadictionary schema of ST 2001-1 Annex A, as
+  Rule 1 asks, and the command writes that file next to it. Java's
+  `reg.xsd` leaves the include out.
 - **Order.** Definitions are written in order of symbol, so the output does
   not depend on hash order, and there is no `Created:` date comment.
 

@@ -430,3 +430,56 @@ fn a_missing_primary_package_is_named_in_a_comment() {
     );
     assert_eq!(ns[i + 2], Node::End);
 }
+
+/// A metadictionary that does not follow the metadictionary schema of
+/// ST 2001-1 (document element ST 2001-1a) is read all the same, with a
+/// warning naming the violation. The Java metadictionaries follow it, so
+/// they give none.
+#[test]
+fn a_nonconforming_metadictionary_gives_a_warning() {
+    let dump = |dicts: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_regxmllib-rs"))
+            .args(["RegXMLDump", "-d"])
+            .arg(dicts)
+            .arg("-i")
+            .arg(resources().join("test-mxf/video1.mxf"))
+            .output()
+            .unwrap()
+    };
+    let warning = "does not conform to ST 2001-1a";
+
+    let out = dump(&resources().join("regxml-dicts"));
+    assert!(out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stderr).contains(warning));
+
+    // The same metadictionaries, one with a SchemeID that is not an AUID.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("nonconforming-dicts");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(resources().join("regxml-dicts")).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+    }
+    let bad = dir.join("www-smpte-ra-org-reg-395-2014.xml");
+    let xml = std::fs::read_to_string(&bad).unwrap();
+    let xml = xml.replacen("<SchemeID>urn:uuid:", "<SchemeID>uuid:", 1);
+    std::fs::write(&bad, xml).unwrap();
+
+    let out = dump(&dir);
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let warnings: Vec<_> = stderr.lines().filter(|l| l.contains(warning)).collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(
+        warnings[0].contains("www-smpte-ra-org-reg-395-2014.xml") && warnings[0].contains("uuid:"),
+        "{stderr}"
+    );
+    let ours: Vec<Node> = nodes(&out.stdout)
+        .into_iter()
+        .filter(|n| !is_label(n))
+        .collect();
+    let diffs = differences(&ours, &nodes(&read_bytes("test-regxml/video1.xml")));
+    assert!(diffs.is_empty(), "{}", diffs.join("\n"));
+}
