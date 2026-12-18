@@ -83,6 +83,7 @@ export default defineConfig({
       "/explanation/": [
         { text: "Explanation", link: "/explanation/" },
         { text: "What RegXML is", link: "/explanation/regxml" },
+        { text: "Why Rust", link: "/explanation/why-rust" },
         { text: "Layers and crates", link: "/explanation/architecture" },
         { text: "Differences from Java regxmllib", link: "/explanation/java-differences" },
         { text: "Built-in registers", link: "/explanation/registers" },
