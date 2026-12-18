@@ -13,11 +13,6 @@
     "label": "beta (main)",
     "path": "/beta/"
   },
-  "prs": [
-    {
-      "label": "#31 docs/why-rust",
-      "path": "/pr-31/"
-    }
-  ],
+  "prs": [],
   "latest": "/v0.3.2/"
 }
