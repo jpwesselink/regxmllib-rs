@@ -47,6 +47,10 @@ pub fn seek_header_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError>
 /// 1. Parse the header partition pack and use its `footer_partition` field.
 /// 2. If that is zero, read the last 4 bytes to locate a Random Index Pack,
 ///    then use the last entry's offset.
+///
+/// Both offsets count from the first byte of the Header Partition Pack Key
+/// (ST 377-1:2019 §6.3, Table 30), so a run-in is added to them. (Java
+/// regxmllib adds it to FooterPartition only.)
 pub fn seek_footer_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError> {
     // --- Step 1: parse the header partition pack ---
     let header_offset = seek_header_partition(r)?;
@@ -61,8 +65,9 @@ pub fn seek_footer_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError>
         .ok_or(MxfError::Truncated("triplet is not a partition pack"))?;
 
     if pp.footer_partition != 0 {
-        r.seek(SeekFrom::Start(pp.footer_partition))?;
-        return Ok(pp.footer_partition);
+        let at = header_offset + pp.footer_partition;
+        r.seek(SeekFrom::Start(at))?;
+        return Ok(at);
     }
 
     // --- Step 2: fall back to RIP ---
@@ -99,6 +104,7 @@ pub fn seek_footer_partition<R: Read + Seek>(r: &mut R) -> Result<u64, MxfError>
         .ok_or(MxfError::Truncated("RIP has no entries"))?
         .byte_offset;
 
-    r.seek(SeekFrom::Start(footer_offset))?;
-    Ok(footer_offset)
+    let at = header_offset + footer_offset;
+    r.seek(SeekFrom::Start(at))?;
+    Ok(at)
 }

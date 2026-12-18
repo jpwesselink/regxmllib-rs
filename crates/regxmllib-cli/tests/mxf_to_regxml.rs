@@ -385,3 +385,48 @@ fn the_java_command_line_works_unchanged() {
     let diffs = differences(&ours, &nodes(&read_bytes("test-regxml/video1.xml")));
     assert!(diffs.is_empty(), "{}", diffs.join("\n"));
 }
+
+/// A PrimaryPackage whose package is not in the file: the element stays
+/// empty with Java's comment (FragmentBuilder applyRule4), instead of the
+/// InstanceUID as text.
+#[test]
+fn a_missing_primary_package_is_named_in_a_comment() {
+    let mut mxf = read_bytes("test-mxf/audio2.mxf");
+    // Preface PrimaryPackage (header and footer): local tag 3B08, length
+    // 16, the package's InstanceUID.
+    let items: Vec<usize> = mxf
+        .windows(4)
+        .enumerate()
+        .filter(|(_, w)| *w == [0x3b, 0x08, 0x00, 0x10])
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!items.is_empty(), "PrimaryPackage item");
+    for at in items {
+        mxf[at + 4] ^= 0xff;
+    }
+    let dict = import_registers(&[
+        &read_bytes("registers/Types.xml"),
+        &read_bytes("registers/Elements.xml"),
+        &read_bytes("registers/Groups.xml"),
+    ])
+    .unwrap();
+    let mut out = Vec::new();
+    MxfFragmentBuilder::from_reader(
+        &mut std::io::Cursor::new(mxf),
+        &mut out,
+        &dict,
+        MxfFragmentOptions::default(),
+    )
+    .unwrap();
+    let ns = nodes(&out);
+    let i = ns
+        .iter()
+        .position(|n| matches!(n, Node::Start(name, _) if name.ends_with("}PrimaryPackage")))
+        .expect("PrimaryPackage element");
+    assert!(
+        matches!(&ns[i + 1], Node::Comment(c) if c.starts_with("Target Primary Package with Instance UID ") && c.ends_with(" not found")),
+        "{:?}",
+        ns[i + 1]
+    );
+    assert_eq!(ns[i + 2], Node::End);
+}

@@ -81,3 +81,44 @@ fn rip_last_entry_points_at_footer_in_all_test_files() {
         "expected the test-mxf corpus, found {checked}"
     );
 }
+
+/// `video1.mxf` with `run_in` bytes before it, and its header FooterPartition
+/// zeroed when `footer_in_header` is false (so the RIP is used).
+fn with_run_in(run_in: usize, footer_in_header: bool) -> (Vec<u8>, usize) {
+    let mut data = std::fs::read(path("../../resources/test-mxf/video1.mxf")).unwrap();
+    let triplet = KlvStream::new(Cursor::new(&data))
+        .read_triplet()
+        .unwrap()
+        .unwrap();
+    let footer = PartitionPack::from_triplet(&triplet)
+        .unwrap()
+        .unwrap()
+        .footer_partition as usize;
+    // The value starts after the key and the BER length.
+    let value = 16
+        + match data[16] {
+            b if b & 0x80 == 0 => 1,
+            b => 1 + usize::from(b & 0x7f),
+        };
+    // MajorVersion, MinorVersion, KAGSize, ThisPartition, PreviousPartition,
+    // then FooterPartition (ST 377-1 Table 8).
+    let field = value + 2 + 2 + 4 + 8 + 8;
+    if !footer_in_header {
+        data[field..field + 8].fill(0);
+    }
+    let mut out = vec![0u8; run_in];
+    out.extend(data);
+    (out, footer)
+}
+
+/// FooterPartition and the RIP's byte offsets count from the first byte of
+/// the Header Partition Pack Key (ST 377-1:2019 §6.3 and Table 30): a
+/// run-in moves the footer in the file by its length.
+#[test]
+fn the_footer_is_found_after_a_run_in() {
+    for footer_in_header in [true, false] {
+        let (data, footer) = with_run_in(100, footer_in_header);
+        let at = seek_footer_partition(&mut Cursor::new(&data)).unwrap() as usize;
+        assert_eq!(at, 100 + footer, "footer in header: {footer_in_header}");
+    }
+}
