@@ -13,6 +13,11 @@
     "label": "beta (main)",
     "path": "/beta/"
   },
-  "prs": [],
+  "prs": [
+    {
+      "label": "#32 ci/gh-pages-race",
+      "path": "/pr-32/"
+    }
+  ],
   "latest": "/v0.3.2/"
 }
